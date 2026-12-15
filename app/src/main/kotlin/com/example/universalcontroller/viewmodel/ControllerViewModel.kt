@@ -13,6 +13,8 @@ import com.example.universalcontroller.transport.IControllerTransport
 import com.example.universalcontroller.transport.NetworkUdpTransport
 import com.example.universalcontroller.transport.TransportMode
 import com.example.universalcontroller.transport.UsbAdbTransport
+import com.example.universalcontroller.update.AppUpdater
+import com.example.universalcontroller.update.UpdateInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -79,6 +81,15 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     private val _hapticsEnabled = MutableStateFlow(true)
     val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
 
+    private val _availableUpdate = MutableStateFlow<UpdateInfo?>(null)
+    val availableUpdate: StateFlow<UpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _updateDownloadProgress = MutableStateFlow<Float?>(null)
+    val updateDownloadProgress: StateFlow<Float?> = _updateDownloadProgress.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
     var hostIp: String
         get() = udpTransport.hostIp
         set(value) { udpTransport.hostIp = value }
@@ -107,6 +118,36 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
 
         bindCurrentTransport()
         startDispatchLoop()
+        checkForUpdates(force = false)
+    }
+
+    fun checkForUpdates(force: Boolean = true) {
+        if (_isCheckingUpdate.value) return
+        _isCheckingUpdate.value = true
+        viewModelScope.launch {
+            val info = AppUpdater.checkForUpdate(getApplication(), force = force)
+            _availableUpdate.value = info
+            _isCheckingUpdate.value = false
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = _availableUpdate.value ?: return
+        if (_updateDownloadProgress.value != null) return
+        _updateDownloadProgress.value = 0f
+        viewModelScope.launch {
+            AppUpdater.downloadAndInstall(getApplication(), info.apkUrl) { progress ->
+                _updateDownloadProgress.value = progress
+            }
+            _updateDownloadProgress.value = null
+        }
+    }
+
+    fun dismissUpdate() {
+        _availableUpdate.value?.let {
+            AppUpdater.markDismissed(getApplication(), it.assetUpdatedAt)
+        }
+        _availableUpdate.value = null
     }
 
     fun focusHubProfile(profile: ControllerProfile) {

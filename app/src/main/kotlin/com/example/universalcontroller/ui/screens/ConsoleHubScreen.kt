@@ -35,12 +35,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +88,9 @@ fun ConsoleHubScreen(
     val isConnected by viewModel.isConnected.collectAsState()
     val latencyMs by viewModel.latencyMs.collectAsState()
     val transportMode by viewModel.transportMode.collectAsState()
+    val availableUpdate by viewModel.availableUpdate.collectAsState()
+    val updateProgress by viewModel.updateDownloadProgress.collectAsState()
+    var showUpdateDialog by remember { mutableStateOf(false) }
 
     var selectedCategory by remember { mutableStateOf(ConsoleCategory.ALL) }
     val filteredProfiles = remember(selectedCategory) {
@@ -246,11 +253,36 @@ fun ConsoleHubScreen(
                     }
                 }
 
-                // Right: Transport Status Pill + Settings + Live Clock
+                // Right: Update Pill (when available) + Transport Status Pill + Settings + Live Clock
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (availableUpdate != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(accentGlow.copy(alpha = 0.24f))
+                                .border(1.dp, accentGlow, RoundedCornerShape(50))
+                                .clickable { showUpdateDialog = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Update Available",
+                                tint = accentGlow,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Update",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     val transportIcon = when (transportMode) {
                         TransportMode.WIFI_UDP -> Icons.Rounded.Wifi
                         TransportMode.USB_WIRED -> Icons.Rounded.Usb
@@ -528,6 +560,78 @@ fun ConsoleHubScreen(
                             }
                         }
                     )
+                }
+            }
+        }
+
+        if (showUpdateDialog && availableUpdate != null) {
+            val info = availableUpdate!!
+            androidx.compose.ui.window.Dialog(onDismissRequest = { if (updateProgress == null) showUpdateDialog = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF0E131B).copy(alpha = 0.97f))
+                        .border(1.4.dp, accentGlow.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "UPDATE AVAILABLE · ${info.versionTag.uppercase()}",
+                        color = accentGlow,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.2.sp
+                    )
+                    Text(
+                        text = info.title,
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (info.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = info.releaseNotes,
+                            color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 12.sp,
+                            maxLines = 5,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (updateProgress != null) {
+                        LinearProgressIndicator(
+                            progress = { updateProgress ?: 0f },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = accentGlow
+                        )
+                        Text(
+                            text = "Downloading PlayDeck-Controller.apk (${((updateProgress ?: 0f) * 100).toInt()}%)...",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 11.sp
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { viewModel.downloadAndInstallUpdate() },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = focusedProfile.primaryColor)
+                            ) {
+                                Text("Download & Install", fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = {
+                                    showUpdateDialog = false
+                                    viewModel.dismissUpdate()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
+                            ) {
+                                Text("Later")
+                            }
+                        }
+                    }
                 }
             }
         }
