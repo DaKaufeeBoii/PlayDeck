@@ -1,0 +1,365 @@
+package com.example.universalcontroller.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.universalcontroller.model.ControllerButtons
+import com.example.universalcontroller.model.ControllerProfile
+import com.example.universalcontroller.model.ControllerState
+import com.example.universalcontroller.sensor.HapticsManager
+import com.example.universalcontroller.sensor.MotionSensorManager
+import com.example.universalcontroller.transport.BluetoothHidTransport
+import com.example.universalcontroller.transport.IControllerTransport
+import com.example.universalcontroller.transport.NetworkUdpTransport
+import com.example.universalcontroller.transport.TransportMode
+import com.example.universalcontroller.transport.UsbAdbTransport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.hypot
+
+sealed interface AppDestination {
+    data object ConsoleHub : AppDestination
+    data class Launching(val profile: ControllerProfile) : AppDestination
+    data object ControllerSurface : AppDestination
+}
+
+enum class CButtonDir { UP, DOWN, LEFT, RIGHT }
+
+class ControllerViewModel(application: Application) : AndroidViewModel(application) {
+
+    val haptics = HapticsManager(application)
+    val motionSensor = MotionSensorManager(application)
+
+    private val udpTransport = NetworkUdpTransport(scope = viewModelScope)
+    private val usbTransport = UsbAdbTransport(scope = viewModelScope)
+    private val btTransport = BluetoothHidTransport(application, viewModelScope)
+
+    val bluetoothBondedDevices = btTransport.bondedDevices
+    val bluetoothConnectedDevice = btTransport.connectedDevice
+    val isBluetoothSdpRegistered = btTransport.isSdpRegistered
+
+    private val _destination = MutableStateFlow<AppDestination>(AppDestination.ConsoleHub)
+    val destination: StateFlow<AppDestination> = _destination.asStateFlow()
+
+    private val _hubFocusedProfile = MutableStateFlow(ControllerProfile.WII_U)
+    val hubFocusedProfile: StateFlow<ControllerProfile> = _hubFocusedProfile.asStateFlow()
+
+    private val _transportMode = MutableStateFlow(TransportMode.WIFI_UDP)
+    val transportMode: StateFlow<TransportMode> = _transportMode.asStateFlow()
+
+    private var currentTransport: IControllerTransport = udpTransport
+
+    private val _activeProfile = MutableStateFlow(ControllerProfile.WII_U)
+    val activeProfile: StateFlow<ControllerProfile> = _activeProfile.asStateFlow()
+
+    private val _controllerState = MutableStateFlow(ControllerState())
+    val controllerState: StateFlow<ControllerState> = _controllerState.asStateFlow()
+
+    private val _isConnected = MutableStateFlow(false)
+    val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+    private val _latencyMs = MutableStateFlow(0)
+    val latencyMs: StateFlow<Int> = _latencyMs.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow("Ready to connect")
+    val statusMessage: StateFlow<String> = _statusMessage.asStateFlow()
+
+    private val _isGyroEnabled = MutableStateFlow(false)
+    val isGyroEnabled: StateFlow<Boolean> = _isGyroEnabled.asStateFlow()
+
+    private val _showTouchpad = MutableStateFlow(false)
+    val showTouchpad: StateFlow<Boolean> = _showTouchpad.asStateFlow()
+
+    private val _hapticsEnabled = MutableStateFlow(true)
+    val hapticsEnabled: StateFlow<Boolean> = _hapticsEnabled.asStateFlow()
+
+    var hostIp: String
+        get() = udpTransport.hostIp
+        set(value) { udpTransport.hostIp = value }
+
+    var hostPort: Int
+        get() = udpTransport.hostPort
+        set(value) { udpTransport.hostPort = value }
+
+    private val _pollingRateHz = MutableStateFlow(250)
+    val pollingRateHz: StateFlow<Int> = _pollingRateHz.asStateFlow()
+
+    private var loopJob: Job? = null
+    private var transportBindingJob: Job? = null
+    private var launchBootJob: Job? = null
+    private var sequenceCounter = 0L
+
+    private val activeCButtons = mutableSetOf<CButtonDir>()
+
+    init {
+        val onRumble: (Int, Int) -> Unit = { large, small ->
+            haptics.triggerRumble(large, small)
+        }
+        udpTransport.setRumbleCallback(onRumble)
+        usbTransport.setRumbleCallback(onRumble)
+        btTransport.setRumbleCallback(onRumble)
+
+        bindCurrentTransport()
+        startDispatchLoop()
+    }
+
+    fun focusHubProfile(profile: ControllerProfile) {
+        if (_hubFocusedProfile.value != profile) {
+            _hubFocusedProfile.value = profile
+            haptics.performButtonClick()
+        }
+    }
+
+    fun launchController(profile: ControllerProfile) {
+        launchBootJob?.cancel()
+        _hubFocusedProfile.value = profile
+        applyProfileDefaults(profile)
+        haptics.performHeavyDetent()
+        _destination.value = AppDestination.Launching(profile)
+        launchBootJob = viewModelScope.launch {
+            delay(750)
+            if (_destination.value is AppDestination.Launching) {
+                _destination.value = AppDestination.ControllerSurface
+            }
+        }
+    }
+
+    fun skipBootTransition() {
+        launchBootJob?.cancel()
+        if (_destination.value is AppDestination.Launching) {
+            _destination.value = AppDestination.ControllerSurface
+        }
+    }
+
+    fun returnToConsoleHub() {
+        launchBootJob?.cancel()
+        releaseAllInputs()
+        _destination.value = AppDestination.ConsoleHub
+        haptics.performButtonClick()
+    }
+
+    fun connectBluetoothDevice(device: android.bluetooth.BluetoothDevice) {
+        btTransport.connectToDevice(device)
+    }
+
+    fun makePhoneDiscoverable() {
+        btTransport.makeDiscoverable()
+    }
+
+    fun openBluetoothSettings() {
+        btTransport.openBluetoothSettings()
+    }
+
+    fun refreshBluetoothDevices() {
+        btTransport.refreshBondedDevices()
+    }
+
+    private fun bindCurrentTransport() {
+        transportBindingJob?.cancel()
+        transportBindingJob = viewModelScope.launch {
+            launch { currentTransport.isConnected.collect { _isConnected.value = it } }
+            launch { currentTransport.latencyMs.collect { _latencyMs.value = it } }
+            launch { currentTransport.statusMessage.collect { _statusMessage.value = it } }
+        }
+    }
+
+    fun setTransportMode(mode: TransportMode) {
+        if (_transportMode.value == mode) return
+        currentTransport.stop()
+        _transportMode.value = mode
+        currentTransport = when (mode) {
+            TransportMode.WIFI_UDP -> udpTransport
+            TransportMode.USB_WIRED -> usbTransport
+            TransportMode.BLUETOOTH_HID -> btTransport
+        }
+        bindCurrentTransport()
+        if (mode == TransportMode.BLUETOOTH_HID) {
+            btTransport.start()
+        }
+    }
+
+    fun connect() {
+        currentTransport.start()
+    }
+
+    fun disconnect() {
+        currentTransport.stop()
+    }
+
+    fun setProfile(profile: ControllerProfile) {
+        releaseAllInputs()
+        applyProfileDefaults(profile)
+        _hubFocusedProfile.value = profile
+        haptics.performButtonClick()
+    }
+
+    private fun applyProfileDefaults(profile: ControllerProfile) {
+        _activeProfile.value = profile
+        _showTouchpad.value = profile.defaultTouchpadVisible
+        if (profile.defaultGyroRecommended && !_isGyroEnabled.value) {
+            _isGyroEnabled.value = true
+            motionSensor.start()
+        } else if (!profile.defaultGyroRecommended && _isGyroEnabled.value) {
+            _isGyroEnabled.value = false
+            motionSensor.stop()
+        }
+    }
+
+    fun setPollingRate(hz: Int) {
+        _pollingRateHz.value = hz
+        startDispatchLoop()
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        _hapticsEnabled.value = enabled
+        haptics.isHapticsEnabled = enabled
+    }
+
+    fun toggleGyro() {
+        val newState = !_isGyroEnabled.value
+        _isGyroEnabled.value = newState
+        if (newState) {
+            motionSensor.start()
+        } else {
+            motionSensor.stop()
+        }
+        haptics.performButtonClick()
+    }
+
+    fun toggleTouchpad() {
+        _showTouchpad.value = !_showTouchpad.value
+        haptics.performButtonClick()
+    }
+
+    fun releaseAllInputs() {
+        activeCButtons.clear()
+        _controllerState.value = ControllerState()
+    }
+
+    private fun startDispatchLoop() {
+        loopJob?.cancel()
+        val intervalMs = (1000L / _pollingRateHz.value.coerceAtLeast(30)).coerceAtLeast(1L)
+
+        loopJob = viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                if (_isConnected.value) {
+                    val motion = motionSensor.motionData.value
+                    sequenceCounter++
+                    val snapshot = _controllerState.value.copy(
+                        gyroX = motion.gyroX,
+                        gyroY = motion.gyroY,
+                        gyroZ = motion.gyroZ,
+                        accelX = motion.accelX,
+                        accelY = motion.accelY,
+                        accelZ = motion.accelZ,
+                        sequenceNumber = sequenceCounter
+                    )
+                    currentTransport.sendState(snapshot, _activeProfile.value)
+                }
+                delay(intervalMs)
+            }
+        }
+    }
+
+    // --- Input Mutation Methods ---
+
+    fun updateButton(mask: Int, pressed: Boolean) {
+        if (pressed && !_controllerState.value.isButtonPressed(mask)) {
+            haptics.performButtonClick()
+        }
+        _controllerState.value = _controllerState.value.withButton(mask, pressed)
+    }
+
+    fun pulseButton(mask: Int) {
+        viewModelScope.launch {
+            updateButton(mask, true)
+            haptics.performHeavyDetent()
+            delay(80)
+            updateButton(mask, false)
+        }
+    }
+
+    fun updateDpad(up: Boolean, down: Boolean, left: Boolean, right: Boolean) {
+        var buttons = _controllerState.value.buttons
+        buttons = if (up) buttons or ControllerButtons.BTN_DPAD_UP else buttons and ControllerButtons.BTN_DPAD_UP.inv()
+        buttons = if (down) buttons or ControllerButtons.BTN_DPAD_DOWN else buttons and ControllerButtons.BTN_DPAD_DOWN.inv()
+        buttons = if (left) buttons or ControllerButtons.BTN_DPAD_LEFT else buttons and ControllerButtons.BTN_DPAD_LEFT.inv()
+        buttons = if (right) buttons or ControllerButtons.BTN_DPAD_RIGHT else buttons and ControllerButtons.BTN_DPAD_RIGHT.inv()
+
+        val dpadMask = ControllerButtons.BTN_DPAD_UP or ControllerButtons.BTN_DPAD_DOWN or
+            ControllerButtons.BTN_DPAD_LEFT or ControllerButtons.BTN_DPAD_RIGHT
+        if ((buttons and dpadMask) != (_controllerState.value.buttons and dpadMask)) {
+            haptics.performButtonClick()
+        }
+
+        _controllerState.value = _controllerState.value.copy(buttons = buttons)
+    }
+
+    fun updateCButton(dir: CButtonDir, pressed: Boolean) {
+        val changed = if (pressed) activeCButtons.add(dir) else activeCButtons.remove(dir)
+        if (changed && pressed) {
+            haptics.performButtonClick()
+        }
+        var x = 0f
+        var y = 0f
+        if (CButtonDir.RIGHT in activeCButtons) x += 1f
+        if (CButtonDir.LEFT in activeCButtons) x -= 1f
+        if (CButtonDir.UP in activeCButtons) y += 1f
+        if (CButtonDir.DOWN in activeCButtons) y -= 1f
+        val mag = hypot(x, y)
+        if (mag > 1f) {
+            x /= mag
+            y /= mag
+        }
+        updateRightStick(x, y)
+    }
+
+    fun updateLeftStick(x: Float, y: Float) {
+        _controllerState.value = _controllerState.value.copy(leftStickX = x, leftStickY = y)
+    }
+
+    fun updateRightStick(x: Float, y: Float) {
+        _controllerState.value = _controllerState.value.copy(rightStickX = x, rightStickY = y)
+    }
+
+    fun updateLeftTrigger(value: Float) {
+        if (value >= 0.95f && _controllerState.value.leftTrigger < 0.95f) {
+            haptics.performHeavyDetent()
+        }
+        _controllerState.value = _controllerState.value.copy(leftTrigger = value)
+    }
+
+    fun updateRightTrigger(value: Float) {
+        if (value >= 0.95f && _controllerState.value.rightTrigger < 0.95f) {
+            haptics.performHeavyDetent()
+        }
+        _controllerState.value = _controllerState.value.copy(rightTrigger = value)
+    }
+
+    fun updateTouchpad(x: Float, y: Float, active: Boolean, clicked: Boolean) {
+        if (clicked && !_controllerState.value.touchpadClicked) {
+            haptics.performHeavyDetent()
+        }
+        _controllerState.value = _controllerState.value.copy(
+            touchpadX = x,
+            touchpadY = y,
+            touchpadActive = active,
+            touchpadClicked = clicked
+        )
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        launchBootJob?.cancel()
+        transportBindingJob?.cancel()
+        loopJob?.cancel()
+        currentTransport.stop()
+        motionSensor.stop()
+    }
+}

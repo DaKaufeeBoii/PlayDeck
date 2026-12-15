@@ -1,0 +1,580 @@
+package com.example.universalcontroller.ui.screens
+
+import android.annotation.SuppressLint
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.universalcontroller.transport.TransportMode
+import com.example.universalcontroller.viewmodel.ControllerViewModel
+
+private enum class SettingsTab(val label: String) {
+    CONNECTION("Connection"),
+    TUNING("Controls & Motion"),
+    WIIU_EMULATORS("Nintendo & Cemu Guide")
+}
+
+@Composable
+fun SettingsDialog(
+    viewModel: ControllerViewModel,
+    onDismiss: () -> Unit
+) {
+    val activeProfile by viewModel.activeProfile.collectAsState()
+    val transportMode by viewModel.transportMode.collectAsState()
+    val isConnected by viewModel.isConnected.collectAsState()
+    val statusMessage by viewModel.statusMessage.collectAsState()
+    val pollingRateHz by viewModel.pollingRateHz.collectAsState()
+    val bondedDevices by viewModel.bluetoothBondedDevices.collectAsState()
+    val connectedDevice by viewModel.bluetoothConnectedDevice.collectAsState()
+    val isSdpRegistered by viewModel.isBluetoothSdpRegistered.collectAsState()
+    val showTouchpad by viewModel.showTouchpad.collectAsState()
+    val isGyroEnabled by viewModel.isGyroEnabled.collectAsState()
+    val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
+
+    var activeTab by remember { mutableStateOf(SettingsTab.CONNECTION) }
+    var ipInput by remember { mutableStateOf(viewModel.hostIp) }
+    var portInput by remember { mutableStateOf(viewModel.hostPort.toString()) }
+    var gyroSensitivity by remember { mutableStateOf(viewModel.motionSensor.sensitivity) }
+
+    val primary = activeProfile.primaryColor
+    val accent = activeProfile.accentColor
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.76f)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF0E131B).copy(alpha = 0.97f))
+                .border(1.4.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
+                .padding(20.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "CONSOLE SYSTEM SETTINGS",
+                            color = accent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.4.sp
+                        )
+                        Text(
+                            text = "${activeProfile.displayName} · Link & Tuning",
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickable { onDismiss() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Tab Switcher
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SettingsTab.entries.forEach { tab ->
+                        val selected = activeTab == tab
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(
+                                    if (selected) primary.copy(alpha = 0.55f) else Color.Transparent
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) accent.copy(alpha = 0.7f) else Color.Transparent,
+                                    RoundedCornerShape(9.dp)
+                                )
+                                .clickable { activeTab = tab }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tab.label,
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.58f),
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                when (activeTab) {
+                    SettingsTab.CONNECTION -> {
+                        Text(
+                            text = "TRANSPORT MODE",
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TransportMode.entries.forEach { mode ->
+                                val isSelected = (transportMode == mode)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isSelected) primary.copy(alpha = 0.45f)
+                                            else Color.White.copy(alpha = 0.06f)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (isSelected) accent else Color.White.copy(alpha = 0.1f),
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { viewModel.setTransportMode(mode) }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = when (mode) {
+                                            TransportMode.WIFI_UDP -> "Wi-Fi (UDP)"
+                                            TransportMode.USB_WIRED -> "Wired (USB)"
+                                            TransportMode.BLUETOOTH_HID -> "Bluetooth HID"
+                                        },
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        when (transportMode) {
+                            TransportMode.WIFI_UDP -> {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = ipInput,
+                                        onValueChange = {
+                                            ipInput = it
+                                            viewModel.hostIp = it
+                                        },
+                                        label = { Text("PC Companion IP") },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White,
+                                            focusedBorderColor = accent,
+                                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                                            focusedLabelColor = accent,
+                                            unfocusedLabelColor = Color.Gray
+                                        ),
+                                        modifier = Modifier.weight(2f),
+                                        singleLine = true
+                                    )
+                                    OutlinedTextField(
+                                        value = portInput,
+                                        onValueChange = {
+                                            portInput = it
+                                            it.toIntOrNull()?.let { p -> viewModel.hostPort = p }
+                                        },
+                                        label = { Text("UDP Port") },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White,
+                                            focusedBorderColor = accent,
+                                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                                            focusedLabelColor = accent,
+                                            unfocusedLabelColor = Color.Gray
+                                        ),
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true
+                                    )
+                                }
+                            }
+
+                            TransportMode.USB_WIRED -> {
+                                Text(
+                                    text = "Connect via USB cable with USB Debugging enabled, then forward port 8080:",
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 12.sp
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF070A0F))
+                                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                                        .padding(10.dp)
+                                ) {
+                                    Text(
+                                        text = "adb reverse tcp:8080 tcp:8080",
+                                        color = Color(0xFF00E676),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            TransportMode.BLUETOOTH_HID -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSdpRegistered) Color(0xFF0F3D23) else Color(0xFF263238))
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Driverless HID Gamepad Service",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = if (isSdpRegistered) "Active" else "Registering...",
+                                            color = if (isSdpRegistered) Color(0xFF69F0AE) else Color(0xFFFFD54F),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = { viewModel.makePhoneDiscoverable() },
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(containerColor = primary)
+                                        ) {
+                                            Text("Make Discoverable", fontSize = 11.sp)
+                                        }
+                                        Button(
+                                            onClick = { viewModel.openBluetoothSettings() },
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
+                                        ) {
+                                            Text("Bluetooth Settings", fontSize = 11.sp)
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "PAIRED DEVICES (${bondedDevices.size})",
+                                            color = Color.Gray,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Refresh",
+                                            color = accent,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.clickable { viewModel.refreshBluetoothDevices() }
+                                        )
+                                    }
+
+                                    bondedDevices.forEach { device ->
+                                        val isThisConnected = (connectedDevice?.address == device.address && isConnected)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    if (isThisConnected) Color(0xFF0F3D23) else Color.White.copy(alpha = 0.05f)
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                @SuppressLint("MissingPermission")
+                                                Text(
+                                                    text = device.name ?: "Unknown Host",
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(device.address, color = Color.Gray, fontSize = 10.sp)
+                                            }
+                                            Button(
+                                                onClick = { viewModel.connectBluetoothDevice(device) },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (isThisConnected) Color(0xFF16A34A) else primary
+                                                ),
+                                                shape = RoundedCornerShape(6.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(if (isThisConnected) "Connected" else "Connect", fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.Black.copy(alpha = 0.35f))
+                                .padding(9.dp)
+                        ) {
+                            Text(
+                                text = "Status: $statusMessage",
+                                color = if (isConnected) Color(0xFF00E676) else Color(0xFFFFB74D),
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = { viewModel.connect() },
+                                enabled = !isConnected,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = primary)
+                            ) {
+                                Text("Connect", fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = { viewModel.disconnect() },
+                                enabled = isConnected,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C1C))
+                            ) {
+                                Text("Disconnect", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    SettingsTab.TUNING -> {
+                        Text(
+                            text = "POLLING RATE: ${pollingRateHz}Hz (${1000 / pollingRateHz}ms)",
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(60, 125, 250, 500).forEach { rate ->
+                                val isSelected = (pollingRateHz == rate)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isSelected) primary else Color.White.copy(alpha = 0.06f))
+                                        .border(1.dp, if (isSelected) accent else Color.Transparent, RoundedCornerShape(8.dp))
+                                        .clickable { viewModel.setPollingRate(rate) }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${rate}Hz",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        ToggleSettingRow(
+                            label = "Haptic Click & Force-Feedback Rumble",
+                            checked = hapticsEnabled,
+                            accent = accent,
+                            onCheckedChange = { viewModel.setHapticsEnabled(it) }
+                        )
+                        ToggleSettingRow(
+                            label = "6-Axis Gyroscope Motion Aiming",
+                            checked = isGyroEnabled,
+                            accent = accent,
+                            onCheckedChange = { viewModel.toggleGyro() }
+                        )
+                        ToggleSettingRow(
+                            label = "Center Touch Screen / IR Pointer Pad",
+                            checked = showTouchpad,
+                            accent = accent,
+                            onCheckedChange = { viewModel.toggleTouchpad() }
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Gyro Sensitivity: ${String.format("%.1f", gyroSensitivity)}x",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Slider(
+                            value = gyroSensitivity,
+                            onValueChange = {
+                                gyroSensitivity = it
+                                viewModel.motionSensor.sensitivity = it
+                            },
+                            valueRange = 0.5f..3.0f,
+                            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = primary)
+                        )
+                    }
+
+                    SettingsTab.WIIU_EMULATORS -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GuideInfoBlock(
+                                title = "Wii U (Cemu) with Gyro & Center Touch",
+                                body = "1. Run 'python companion_server.py --mode xbox' on PC.\n" +
+                                    "2. In Cemu -> Input Settings -> select Wii U GamePad (XInput).\n" +
+                                    "3. In Options -> GamePad motion source -> choose DSU1 (127.0.0.1:26760) for full 6-axis gyro aiming & touchscreen!"
+                            )
+                            GuideInfoBlock(
+                                title = "Wii / GameCube (Dolphin) & N64 / SNES / 3DS",
+                                body = "Select GameCube, Wii + Nunchuk, N64, SNES, or 3DS from the Console Hub. " +
+                                    "Use Xbox / XInput or Bluetooth HID for buttons & sticks, and enable Dolphin's DSU Client (127.0.0.1:26760) for Wii MotionPlus."
+                            )
+                            GuideInfoBlock(
+                                title = "Real Wii U / Switch Hardware Note",
+                                body = "Stock unmodded Nintendo consoles use proprietary wireless protocols. Modded Wii U consoles can bridge via Bloopair or HID-to-VPAD; PC emulators work natively via Wi-Fi UDP, USB, or Bluetooth HID."
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleSettingRow(
+    label: String,
+    checked: Boolean,
+    accent: Color,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, color = Color.White, fontSize = 13.sp)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = accent
+            )
+        )
+    }
+}
+
+@Composable
+private fun GuideInfoBlock(title: String, body: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(text = title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(text = body, color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, lineHeight = 16.sp)
+    }
+}

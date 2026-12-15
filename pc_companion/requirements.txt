@@ -1,0 +1,3 @@
+# PC Companion Server Requirements
+# Provides virtual controller emulation via ViGEmBus on Windows
+vgamepad>=0.1.0; sys_platform == 'win32'
