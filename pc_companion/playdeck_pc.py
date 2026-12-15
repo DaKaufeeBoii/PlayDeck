@@ -114,7 +114,7 @@ def is_vigembus_installed() -> bool:
 
 
 def is_vgamepad_package_present() -> bool:
-    return importlib.util.find_spec("vgamepad") is not None
+    return VGAMEPAD_AVAILABLE or (importlib.util.find_spec("vgamepad") is not None)
 
 
 @dataclass
@@ -748,6 +748,12 @@ class PlayDeckDesktopApp(tk.Tk):
             webbrowser.open("https://github.com/nefarius/ViGEmBus/releases/latest")
 
     def _install_vgamepad(self):
+        if VGAMEPAD_AVAILABLE:
+            messagebox.showinfo("PlayDeck PC", "vgamepad is already bundled and ready!")
+            return
+        if getattr(sys, "frozen", False):
+            messagebox.showwarning("PlayDeck PC", "vgamepad failed to load inside this executable.")
+            return
         def worker():
             subprocess.run([sys.executable, "-m", "pip", "install", "vgamepad"], check=False)
             self.after(0, self.refresh_diagnostics)
