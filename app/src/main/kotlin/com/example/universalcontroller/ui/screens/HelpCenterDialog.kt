@@ -155,6 +155,7 @@ fun HelpCenterDialog(
                                     "In Settings -> Connection, verify 'Driverless HID Gamepad Service' says Active (it starts automatically).",
                                     "Tap 'Make Discoverable', then pair your phone from your laptop or target device's Bluetooth settings.",
                                     "Once paired, PlayDeck auto-connects as a native Gamepad (or tap Connect next to your device in Paired Devices).",
+                                    "PC game ignoring DirectInput? Toggle 'Universal Keyboard Mode (WASD + Keys)' in Settings -> Connection (Left Stick/D-Pad=WASD, Right Stick=Arrows, A=Space, B=Backspace, X=J, Y=K, LB/RB=Q/E, LT/RT=Shift/Enter, Start=Esc).",
                                     "Tip: If your phone was previously paired for audio/files, Remove Device on the PC first and re-pair while PlayDeck is open."
                                 ),
                                 codeSnippet = null
