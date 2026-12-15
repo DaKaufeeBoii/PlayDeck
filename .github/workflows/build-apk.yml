@@ -47,7 +47,8 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
             CODE="$((BASE_CODE + GITHUB_RUN_NUMBER))"
           else
-            VER="${BASE_VER}.${{ github.run_number }}"
+            MAJOR_MINOR=$(echo "${BASE_VER}" | cut -d. -f1-2)
+            VER="${MAJOR_MINOR}.${{ github.run_number }}"
             TAG="v${VER}"
             CODE="$((BASE_CODE + GITHUB_RUN_NUMBER))"
           fi

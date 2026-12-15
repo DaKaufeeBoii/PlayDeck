@@ -1,5 +1,5 @@
 """
-PlayDeck PC v1.3.0.0 — Desktop Receiver, Diagnostics, Multi-Player & Live Gamepad Tester
+PlayDeck PC v1.3.0 — Desktop Receiver, Diagnostics, Multi-Player & Live Gamepad Tester
 """
 
 from __future__ import annotations
@@ -680,7 +680,7 @@ MUTED = "#9CA3AF"
 class PlayDeckDesktopApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("PlayDeck PC v1.3.0.0 — Receiver, Multi-Player & Diagnostics")
+        self.title("PlayDeck PC v1.3.0 — Receiver, Multi-Player & Diagnostics")
         self.geometry("1060x700")
         self.minsize(960, 640)
         self.configure(bg=BG_DARK)
@@ -718,7 +718,7 @@ class PlayDeckDesktopApp(tk.Tk):
             font=("Segoe UI", 14, "bold")
         ).pack(side="left", padx=(16, 8))
         tk.Label(
-            header, text="v1.3.0.0 · 4-Player Receiver · QR Security · Live Tester",
+            header, text="v1.3.0 · 4-Player Receiver · QR Security · Live Tester",
             fg=MUTED, bg=BG_PANEL, font=("Segoe UI", 10)
         ).pack(side="left")
 
