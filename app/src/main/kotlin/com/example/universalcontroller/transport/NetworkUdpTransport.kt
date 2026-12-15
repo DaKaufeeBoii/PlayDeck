@@ -26,6 +26,7 @@ data class DiscoveredPcHost(
 class NetworkUdpTransport(
     var hostIp: String = "192.168.1.100",
     var hostPort: Int = 27960,
+    var pairPin: String = "",
     private val scope: CoroutineScope
 ) : IControllerTransport {
 
@@ -50,6 +51,7 @@ class NetworkUdpTransport(
     private var targetAddress: InetAddress? = null
     private var receiveJob: Job? = null
     private var rumbleCallback: ((Int, Int) -> Unit)? = null
+    private val seqSendTimesNs = java.util.concurrent.ConcurrentHashMap<Int, Long>()
 
     override fun setRumbleCallback(callback: (Int, Int) -> Unit) {
         this.rumbleCallback = callback
@@ -133,6 +135,13 @@ class NetworkUdpTransport(
                 }
                 targetAddress = addr
                 socket = sock
+
+                val pin = pairPin.trim().uppercase()
+                if (pin.isNotEmpty()) {
+                    val pairBytes = "PLAYDECK_PAIR|$pin".toByteArray(Charsets.UTF_8)
+                    sock.send(DatagramPacket(pairBytes, pairBytes.size, addr, hostPort))
+                }
+
                 _isConnected.value = true
                 _statusMessage.value = "Streaming UDP to $hostIp:$hostPort"
 
@@ -142,6 +151,30 @@ class NetworkUdpTransport(
                     try {
                         sock.receive(packet)
                         val data = packet.data.copyOf(packet.length)
+                        if (data.size >= 8 &&
+                            data[0] == 'U'.code.toByte() &&
+                            data[1] == 'A'.code.toByte() &&
+                            data[2] == 'C'.code.toByte() &&
+                            data[3] == 'K'.code.toByte()
+                        ) {
+                            val ackSeq = java.nio.ByteBuffer.wrap(data, 4, 4)
+                                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                                .int
+                            val sentNs = seqSendTimesNs.remove(ackSeq)
+                            if (sentNs != null) {
+                                val rttMs = ((System.nanoTime() - sentNs) / 1_000_000L).toInt().coerceIn(1, 999)
+                                _latencyMs.value = rttMs
+                            }
+                            continue
+                        }
+                        val asText = String(data, Charsets.UTF_8).trim()
+                        if (asText == "PLAYDECK_PAIRED_BAD_PIN") {
+                            _statusMessage.value = "Invalid Session PIN — check PlayDeck PC"
+                            continue
+                        } else if (asText == "PLAYDECK_PAIRED_OK") {
+                            _statusMessage.value = "Paired & Streaming to $hostIp:$hostPort"
+                            continue
+                        }
                         val rumble = UdpPacketEncoder.decodeRumble(data)
                         if (rumble != null) {
                             rumbleCallback?.invoke(rumble.largeMotor, rumble.smallMotor)
@@ -172,6 +205,8 @@ class NetworkUdpTransport(
         val currentSocket = socket ?: return
         val address = targetAddress ?: return
         val bytes = UdpPacketEncoder.encode(state, profile)
+        if (seqSendTimesNs.size > 64) seqSendTimesNs.clear()
+        seqSendTimesNs[state.sequenceNumber.toInt()] = System.nanoTime()
 
         try {
             val packet = DatagramPacket(bytes, bytes.size, address, hostPort)

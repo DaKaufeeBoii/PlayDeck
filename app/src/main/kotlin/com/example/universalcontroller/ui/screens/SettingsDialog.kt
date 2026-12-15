@@ -86,6 +86,7 @@ fun SettingsDialog(
     var activeTab by remember { mutableStateOf(SettingsTab.CONNECTION) }
     var ipInput by remember { mutableStateOf(viewModel.hostIp) }
     var portInput by remember { mutableStateOf(viewModel.hostPort.toString()) }
+    var pinInput by remember { mutableStateOf(viewModel.pairPin) }
     var gyroSensitivity by remember { mutableStateOf(viewModel.motionSensor.sensitivity) }
 
     val primary = activeProfile.primaryColor
@@ -316,7 +317,7 @@ fun SettingsDialog(
                                                 portInput = it
                                                 it.toIntOrNull()?.let { p -> viewModel.hostPort = p }
                                             },
-                                            label = { Text("UDP Port") },
+                                            label = { Text("Port") },
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedTextColor = Color.White,
                                                 unfocusedTextColor = Color.White,
@@ -326,6 +327,24 @@ fun SettingsDialog(
                                                 unfocusedLabelColor = Color.Gray
                                             ),
                                             modifier = Modifier.weight(1f),
+                                            singleLine = true
+                                        )
+                                        OutlinedTextField(
+                                            value = pinInput,
+                                            onValueChange = {
+                                                pinInput = it.uppercase().take(6)
+                                                viewModel.pairPin = pinInput
+                                            },
+                                            label = { Text("PIN") },
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = Color.White,
+                                                unfocusedTextColor = Color.White,
+                                                focusedBorderColor = accent,
+                                                unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                                                focusedLabelColor = accent,
+                                                unfocusedLabelColor = Color.Gray
+                                            ),
+                                            modifier = Modifier.weight(1.1f),
                                             singleLine = true
                                         )
                                     }

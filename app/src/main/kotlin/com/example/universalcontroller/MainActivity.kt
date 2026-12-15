@@ -1,6 +1,7 @@
 package com.example.universalcontroller
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
         // Check and request runtime permissions for Bluetooth
         checkPermissions()
+        handlePairingIntent(intent)
 
         setContent {
             UniversalControllerTheme {
@@ -116,6 +118,22 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePairingIntent(intent)
+    }
+
+    private fun handlePairingIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "playdeck" && data.host == "pair") {
+            val ip = data.getQueryParameter("ip") ?: return
+            val port = data.getQueryParameter("port")?.toIntOrNull() ?: 27960
+            val pin = data.getQueryParameter("pin")
+            controllerViewModel.connectToDiscoveredPc(ip, port, pin)
         }
     }
 

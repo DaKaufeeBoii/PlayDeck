@@ -111,11 +111,24 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
 
     var hostIp: String
         get() = udpTransport.hostIp
-        set(value) { udpTransport.hostIp = value }
+        set(value) {
+            udpTransport.hostIp = value
+            connPrefs.edit().putString("host_ip", value).apply()
+        }
 
     var hostPort: Int
         get() = udpTransport.hostPort
-        set(value) { udpTransport.hostPort = value }
+        set(value) {
+            udpTransport.hostPort = value
+            connPrefs.edit().putInt("host_port", value).apply()
+        }
+
+    var pairPin: String
+        get() = udpTransport.pairPin
+        set(value) {
+            udpTransport.pairPin = value
+            connPrefs.edit().putString("pair_pin", value).apply()
+        }
 
     private val _pollingRateHz = MutableStateFlow(250)
     val pollingRateHz: StateFlow<Int> = _pollingRateHz.asStateFlow()
@@ -131,6 +144,10 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         udpTransport.setRumbleCallback(onRumble)
         usbTransport.setRumbleCallback(onRumble)
         btTransport.setRumbleCallback(onRumble)
+
+        udpTransport.hostIp = connPrefs.getString("host_ip", "192.168.1.100") ?: "192.168.1.100"
+        udpTransport.hostPort = connPrefs.getInt("host_port", 27960)
+        udpTransport.pairPin = connPrefs.getString("pair_pin", "") ?: ""
 
         btTransport.setKeyboardMode(connPrefs.getBoolean("bt_keyboard_mode", false))
         btTransport.setAutoConnectConfig(
@@ -256,9 +273,12 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         udpTransport.scanForPcHosts()
     }
 
-    fun connectToDiscoveredPc(ip: String, port: Int) {
+    fun connectToDiscoveredPc(ip: String, port: Int, pin: String? = null) {
         hostIp = ip
         hostPort = port
+        if (!pin.isNullOrBlank()) {
+            pairPin = pin.trim().uppercase()
+        }
         setTransportMode(TransportMode.WIFI_UDP)
         udpTransport.start()
     }

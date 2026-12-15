@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import os
+import secrets
 import shutil
 import socket
 import struct
@@ -96,6 +97,8 @@ def get_local_ips() -> list[str]:
                 ips.append(ip)
     except Exception:
         pass
+    # Prefer standard LAN subnets (192.168.x, 10.x) over virtual adapters (172.16-31.x, 169.254.x)
+    ips.sort(key=lambda x: (0 if x.startswith("192.168.") else 1 if x.startswith("10.") else 2))
     return ips or ["127.0.0.1"]
 
 
@@ -223,8 +226,17 @@ class PlayDeckBackend:
         self.tcp_sock: socket.socket | None = None
         self.tcp_conn: socket.socket | None = None
         self.client_addr: tuple[str, int] | None = None
+        self.session_pin: str = self.regenerate_pin()
+        self.require_pin: bool = True
+        self.authorized_ips: set[str] = {"127.0.0.1"}
+        self._last_ack_time: float = 0.0
         self._pkt_window_count = 0
         self._pkt_window_start = time.monotonic()
+
+    def regenerate_pin(self) -> str:
+        self.session_pin = secrets.token_hex(3).upper()
+        self.authorized_ips = {"127.0.0.1"}
+        return self.session_pin
 
     def init_virtual_pad(self, mode: str) -> str:
         self.mode = mode
@@ -306,6 +318,13 @@ class PlayDeckBackend:
                         ip = get_local_ips()[0]
                         reply = f"PLAYDECK_HOST|{hostname}|{ip}|{UDP_PORT}".encode("utf-8")
                         sock.sendto(reply, addr)
+                    elif data.startswith(b"PLAYDECK_PAIR|"):
+                        pin = data.decode("utf-8", errors="ignore").split("|", 1)[1].strip().upper()
+                        if pin == self.session_pin:
+                            self.authorized_ips.add(addr[0])
+                            sock.sendto(b"PLAYDECK_PAIRED_OK", addr)
+                        else:
+                            sock.sendto(b"PLAYDECK_PAIRED_BAD_PIN", addr)
                 except socket.timeout:
                     continue
                 except Exception:
@@ -381,16 +400,36 @@ class PlayDeckBackend:
                 self.kb_mapper.release_all()
 
     def _process_packet(self, data: bytes, label: str, client_addr=None):
+        if data.startswith(b"PLAYDECK_PAIR|"):
+            if client_addr and self.udp_sock:
+                pin = data.decode("utf-8", errors="ignore").split("|", 1)[1].strip().upper()
+                if pin == self.session_pin:
+                    self.authorized_ips.add(client_addr[0])
+                    self.udp_sock.sendto(b"PLAYDECK_PAIRED_OK", client_addr)
+                else:
+                    self.udp_sock.sendto(b"PLAYDECK_PAIRED_BAD_PIN", client_addr)
+            return
+
         if len(data) < 41 or not data.startswith(MAGIC_HEADER):
             return
         if client_addr:
+            if self.require_pin and client_addr[0] not in self.authorized_ips:
+                return
             self.client_addr = client_addr
         try:
-            _, _, profile, _, buttons, lx, ly, rx, ry, lt, rt, tx, ty, tflags, *_ = struct.unpack(
+            _, _, profile, seq, buttons, lx, ly, rx, ry, lt, rt, tx, ty, tflags, *_ = struct.unpack(
                 "<4sBBIIhhhhBBhhBhhhhhh", data[:41]
             )
         except Exception:
             return
+
+        now = time.monotonic()
+        if client_addr and self.udp_sock and (now - self._last_ack_time >= 0.25):
+            self._last_ack_time = now
+            try:
+                self.udp_sock.sendto(struct.pack("<4sI", b"UACK", seq), client_addr)
+            except Exception:
+                pass
 
         now = time.monotonic()
         self._pkt_window_count += 1
@@ -490,8 +529,8 @@ class PlayDeckBackend:
                 pad.directional_pad(dpad)
                 pad.left_trigger(value=eff_lt)
                 pad.right_trigger(value=eff_rt)
-                pad.left_joystick(x_value=lx, y_value=-ly)
-                pad.right_joystick(x_value=rx, y_value=-ry)
+                pad.left_joystick(x_value=lx, y_value=max(-32768, min(32767, -ly)))
+                pad.right_joystick(x_value=rx, y_value=max(-32768, min(32767, -ry)))
                 pad.update()
         except Exception:
             pass
@@ -575,31 +614,47 @@ class PlayDeckDesktopApp(tk.Tk):
         pair_card.pack(fill="x", pady=(0, 10))
 
         ips = get_local_ips()
+        self.available_ips = ips
+        self.selected_ip = tk.StringVar(value=ips[0])
         self.primary_ip = ips[0]
+        self.require_pin_var = tk.BooleanVar(value=True)
+
         qr_row = tk.Frame(pair_card, bg=BG_CARD)
-        qr_row.pack(fill="x", padx=12, pady=(4, 10))
+        qr_row.pack(fill="x", padx=12, pady=(4, 8))
 
         self.qr_label = tk.Label(qr_row, bg="#FFFFFF", width=116, height=116)
         self.qr_label.pack(side="left", padx=(0, 12))
-        self._render_qr(f"playdeck://{self.primary_ip}:{UDP_PORT}")
 
         ip_info = tk.Frame(qr_row, bg=BG_CARD)
         ip_info.pack(side="left", fill="both", expand=True)
         tk.Label(ip_info, text="PC IP Address", fg=MUTED, bg=BG_CARD, font=("Segoe UI", 9)).pack(anchor="w")
-        tk.Label(
+        self.ip_lbl = tk.Label(
             ip_info, text=f"{self.primary_ip}:{UDP_PORT}", fg=TEXT, bg=BG_CARD,
-            font=("Consolas", 12, "bold")
-        ).pack(anchor="w", pady=(0, 4))
-        tk.Label(
-            ip_info,
-            text="In PlayDeck on your phone:\nSettings -> Wi-Fi (PlayDeck PC)\n-> tap 'Scan Wi-Fi' (auto-finds PC!)",
-            fg="#D1D5DB", bg=BG_CARD, justify="left", font=("Segoe UI", 9)
+            font=("Consolas", 11, "bold")
+        )
+        self.ip_lbl.pack(anchor="w", pady=(0, 4))
+
+        tk.Label(ip_info, text="Session Pair PIN (New Each Run)", fg=MUTED, bg=BG_CARD, font=("Segoe UI", 8)).pack(anchor="w")
+        self.pin_lbl = tk.Label(
+            ip_info, text=self.backend.session_pin, fg=ACCENT_BRIGHT, bg=BG_CARD,
+            font=("Consolas", 15, "bold")
+        )
+        self.pin_lbl.pack(anchor="w", pady=(0, 4))
+
+        tk.Checkbutton(
+            ip_info, text="Require PIN for new phones", variable=self.require_pin_var,
+            command=self._toggle_require_pin, fg="#D1D5DB", bg=BG_CARD,
+            selectcolor=BG_DARK, activebackground=BG_CARD, activeforeground=TEXT,
+            font=("Segoe UI", 8)
         ).pack(anchor="w")
+
+        self._refresh_qr()
 
         btn_row = tk.Frame(pair_card, bg=BG_CARD)
         btn_row.pack(fill="x", padx=12, pady=(0, 10))
-        self._btn(btn_row, "Copy IP", self._copy_ip, bg="#372024").pack(side="left", fill="x", expand=True, padx=(0, 6))
-        self._btn(btn_row, "ADB USB Tunnel", self._run_adb_reverse, bg="#372024").pack(side="left", fill="x", expand=True)
+        self._btn(btn_row, "New PIN / QR", self._regen_pair_code, bg=ACCENT).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self._btn(btn_row, "Copy IP+PIN", self._copy_ip, bg="#372024").pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self._btn(btn_row, "ADB USB", self._run_adb_reverse, bg="#372024").pack(side="left", fill="x", expand=True)
 
         # Output Mode Card
         mode_card = self._make_card(left_col, "2. CONTROLLER EMULATION MODE")
@@ -702,10 +757,22 @@ class PlayDeckDesktopApp(tk.Tk):
         else:
             self.qr_label.configure(text="QR\nReady", fg="#111111", font=("Segoe UI", 10, "bold"))
 
+    def _refresh_qr(self):
+        uri = f"playdeck://pair?ip={self.primary_ip}&port={UDP_PORT}&pin={self.backend.session_pin}"
+        self._render_qr(uri)
+
+    def _regen_pair_code(self):
+        new_pin = self.backend.regenerate_pin()
+        self.pin_lbl.configure(text=new_pin)
+        self._refresh_qr()
+
+    def _toggle_require_pin(self):
+        self.backend.require_pin = self.require_pin_var.get()
+
     def _copy_ip(self):
         self.clipboard_clear()
-        self.clipboard_append(f"{self.primary_ip}")
-        messagebox.showinfo("PlayDeck PC", f"Copied IP: {self.primary_ip} (UDP Port {UDP_PORT})")
+        self.clipboard_append(f"{self.primary_ip}:{UDP_PORT} | PIN: {self.backend.session_pin}")
+        messagebox.showinfo("PlayDeck PC", f"Copied IP: {self.primary_ip}:{UDP_PORT} | PIN: {self.backend.session_pin}")
 
     def _on_mode_change(self):
         status = self.backend.init_virtual_pad(self.active_mode.get())
