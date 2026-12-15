@@ -85,6 +85,7 @@ dependencies {
 
   // In-app QR Code Pairing Scanner (Play Services, no camera permission required)
   implementation(libs.play.services.code.scanner)
+  implementation(libs.androidx.fragment.ktx)
 }
 
 tasks.withType<Test> {
