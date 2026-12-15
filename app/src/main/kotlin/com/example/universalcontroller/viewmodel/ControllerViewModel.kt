@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.universalcontroller.model.ControllerButtons
 import com.example.universalcontroller.model.ControllerProfile
 import com.example.universalcontroller.model.ControllerState
+import com.example.universalcontroller.model.ControllerTuning
+import com.example.universalcontroller.model.KeyboardPreset
+import com.example.universalcontroller.model.TuningPreferences
 import com.example.universalcontroller.sensor.HapticsManager
 import com.example.universalcontroller.sensor.MotionSensorManager
 import com.example.universalcontroller.transport.BluetoothHidTransport
@@ -109,6 +112,9 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     private val _updateStatusMessage = MutableStateFlow<String?>(null)
     val updateStatusMessage: StateFlow<String?> = _updateStatusMessage.asStateFlow()
 
+    private val _tuning = MutableStateFlow(TuningPreferences.load(application))
+    val tuning: StateFlow<ControllerTuning> = _tuning.asStateFlow()
+
     var hostIp: String
         get() = udpTransport.hostIp
         set(value) {
@@ -150,6 +156,7 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         udpTransport.pairPin = connPrefs.getString("pair_pin", "") ?: ""
 
         btTransport.setKeyboardMode(connPrefs.getBoolean("bt_keyboard_mode", false))
+        btTransport.keyboardPreset = _tuning.value.keyboardPreset
         btTransport.setAutoConnectConfig(
             lastAddress = connPrefs.getString("last_bt_address", null),
             onConnected = { addr ->
@@ -286,6 +293,20 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     fun setBluetoothKeyboardMode(enabled: Boolean) {
         connPrefs.edit().putBoolean("bt_keyboard_mode", enabled).apply()
         btTransport.setKeyboardMode(enabled)
+    }
+
+    fun updateTuning(newTuning: ControllerTuning) {
+        _tuning.value = newTuning
+        TuningPreferences.save(getApplication(), newTuning)
+        btTransport.keyboardPreset = newTuning.keyboardPreset
+    }
+
+    fun setKeyboardPreset(preset: KeyboardPreset) {
+        updateTuning(_tuning.value.copy(keyboardPreset = preset))
+    }
+
+    fun resetTuning() {
+        updateTuning(ControllerTuning(keyboardPreset = _tuning.value.keyboardPreset))
     }
 
     private fun bindCurrentTransport() {

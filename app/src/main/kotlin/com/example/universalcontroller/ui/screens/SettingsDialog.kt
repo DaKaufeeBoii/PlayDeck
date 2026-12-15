@@ -1,6 +1,11 @@
 package com.example.universalcontroller.ui.screens
 
 import android.annotation.SuppressLint
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +52,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.universalcontroller.BuildConfig
+import com.example.universalcontroller.model.KeyboardPreset
+import com.example.universalcontroller.model.StickCurve
 import com.example.universalcontroller.transport.TransportMode
 import com.example.universalcontroller.viewmodel.ControllerViewModel
 
@@ -75,6 +82,7 @@ fun SettingsDialog(
     val bluetoothKeyboardMode by viewModel.bluetoothKeyboardMode.collectAsState()
     val discoveredPcHosts by viewModel.discoveredPcHosts.collectAsState()
     val isScanningPcHosts by viewModel.isScanningPcHosts.collectAsState()
+    val tuning by viewModel.tuning.collectAsState()
     val showTouchpad by viewModel.showTouchpad.collectAsState()
     val isGyroEnabled by viewModel.isGyroEnabled.collectAsState()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
@@ -87,7 +95,9 @@ fun SettingsDialog(
     var ipInput by remember { mutableStateOf(viewModel.hostIp) }
     var portInput by remember { mutableStateOf(viewModel.hostPort.toString()) }
     var pinInput by remember { mutableStateOf(viewModel.pairPin) }
+    var qrError by remember { mutableStateOf<String?>(null) }
     var gyroSensitivity by remember { mutableStateOf(viewModel.motionSensor.sensitivity) }
+    val context = LocalContext.current
 
     val primary = activeProfile.primaryColor
     val accent = activeProfile.accentColor
@@ -247,17 +257,61 @@ fun SettingsDialog(
                         when (transportMode) {
                             TransportMode.WIFI_UDP -> {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(
-                                        onClick = { viewModel.scanForPcHosts() },
-                                        enabled = !isScanningPcHosts,
+                                    Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        colors = ButtonDefaults.buttonColors(containerColor = primary)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text(
-                                            text = if (isScanningPcHosts) "Scanning Wi-Fi..." else "Scan Wi-Fi for PlayDeck PC",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        Button(
+                                            onClick = { viewModel.scanForPcHosts() },
+                                            enabled = !isScanningPcHosts,
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(containerColor = primary)
+                                        ) {
+                                            Text(
+                                                text = if (isScanningPcHosts) "Scanning Wi-Fi..." else "Scan Wi-Fi",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Button(
+                                            onClick = {
+                                                qrError = null
+                                                val options = GmsBarcodeScannerOptions.Builder()
+                                                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                                                    .enableAutoZoom()
+                                                    .build()
+                                                GmsBarcodeScanning.getClient(context, options)
+                                                    .startScan()
+                                                    .addOnSuccessListener { barcode ->
+                                                        val raw = barcode.rawValue ?: return@addOnSuccessListener
+                                                        val parsed = Uri.parse(raw)
+                                                        if (parsed.scheme == "playdeck" && parsed.host == "pair") {
+                                                            val scannedIp = parsed.getQueryParameter("ip")
+                                                            val scannedPort = parsed.getQueryParameter("port")?.toIntOrNull() ?: 27960
+                                                            val scannedPin = parsed.getQueryParameter("pin").orEmpty()
+                                                            if (!scannedIp.isNullOrBlank()) {
+                                                                ipInput = scannedIp
+                                                                portInput = scannedPort.toString()
+                                                                pinInput = scannedPin
+                                                                viewModel.connectToDiscoveredPc(scannedIp, scannedPort, scannedPin)
+                                                            }
+                                                        } else {
+                                                            qrError = "Not a PlayDeck PC QR code"
+                                                        }
+                                                    }
+                                                    .addOnFailureListener { e ->
+                                                        qrError = e.localizedMessage ?: "QR scanner unavailable"
+                                                    }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
+                                        ) {
+                                            Text("Scan QR Code", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    if (!qrError.isNullOrBlank()) {
+                                        Text(qrError!!, color = Color(0xFFFCA5A5), fontSize = 10.sp)
                                     }
 
                                     discoveredPcHosts.forEach { host ->
@@ -389,11 +443,44 @@ fun SettingsDialog(
                                         accent = accent,
                                         onCheckedChange = { viewModel.setBluetoothKeyboardMode(it) }
                                     )
-                                    Text(
-                                        text = "Enable if a PC game ignores DirectInput gamepads (maps sticks to WASD/Arrows, A=Space, B=Backspace, X=J, Y=K, Start=Esc).",
-                                        color = Color.White.copy(alpha = 0.55f),
-                                        fontSize = 10.sp
-                                    )
+                                    if (bluetoothKeyboardMode) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            KeyboardPreset.entries.forEach { preset ->
+                                                val sel = tuning.keyboardPreset == preset
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(7.dp))
+                                                        .background(if (sel) primary else Color.White.copy(alpha = 0.06f))
+                                                        .border(1.dp, if (sel) accent else Color.Transparent, RoundedCornerShape(7.dp))
+                                                        .clickable { viewModel.setKeyboardPreset(preset) }
+                                                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = preset.label.substringBefore(" /"),
+                                                        color = Color.White,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = tuning.keyboardPreset.summary,
+                                            color = Color.White.copy(alpha = 0.55f),
+                                            fontSize = 10.sp
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Enable if a PC game ignores DirectInput gamepads.",
+                                            color = Color.White.copy(alpha = 0.55f),
+                                            fontSize = 10.sp
+                                        )
+                                    }
 
                                     Row(
                                         modifier = Modifier
@@ -642,6 +729,70 @@ fun SettingsDialog(
                             valueRange = 0.5f..3.0f,
                             colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = primary)
                         )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Stick Deadzone: ${(tuning.stickDeadzone * 100).toInt()}%",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Slider(
+                            value = tuning.stickDeadzone,
+                            onValueChange = { viewModel.updateTuning(tuning.copy(stickDeadzone = it)) },
+                            valueRange = 0.02f..0.25f,
+                            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = primary)
+                        )
+
+                        Text(
+                            text = "Stick Response Curve",
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StickCurve.entries.forEach { curve ->
+                                val sel = tuning.stickCurve == curve
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (sel) primary else Color.White.copy(alpha = 0.06f))
+                                        .border(1.dp, if (sel) accent else Color.Transparent, RoundedCornerShape(8.dp))
+                                        .clickable { viewModel.updateTuning(tuning.copy(stickCurve = curve)) }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(curve.label, color = Color.White, fontSize = 11.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal)
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Control Scale: ${(tuning.controlScale * 100).toInt()}%",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Slider(
+                            value = tuning.controlScale,
+                            onValueChange = { viewModel.updateTuning(tuning.copy(controlScale = it)) },
+                            valueRange = 0.80f..1.20f,
+                            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = primary)
+                        )
+
+                        Button(
+                            onClick = { viewModel.resetTuning() },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
+                        ) {
+                            Text("Reset Stick & Layout Tuning", fontSize = 11.sp)
+                        }
                     }
 
                     SettingsTab.UPDATES -> {

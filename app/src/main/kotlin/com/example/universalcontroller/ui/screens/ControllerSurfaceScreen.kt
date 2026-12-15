@@ -50,6 +50,7 @@ fun ControllerSurfaceScreen(
     val isGyroEnabled by viewModel.isGyroEnabled.collectAsState()
     val showTouchpad by viewModel.showTouchpad.collectAsState()
     val controllerState by viewModel.controllerState.collectAsState()
+    val tuning by viewModel.tuning.collectAsState()
 
     val effectiveAccent = activeProfile.accentColor
 
@@ -58,7 +59,8 @@ fun ControllerSurfaceScreen(
             .fillMaxSize()
             .background(activeProfile.surfaceColor)
     ) {
-        val scale = min(maxWidth.value / 780f, maxHeight.value / 380f).coerceIn(0.75f, 1.15f)
+        val baseScale = min(maxWidth.value / 780f, maxHeight.value / 380f).coerceIn(0.75f, 1.15f)
+        val scale = (baseScale * tuning.controlScale).coerceIn(0.65f, 1.35f)
         val stickSize = (112f * scale).dp
         val dpadSize = (114f * scale).dp
         val actionSize = (140f * scale).dp
@@ -207,6 +209,8 @@ fun ControllerSurfaceScreen(
                                 size = stickSize,
                                 label = "L3",
                                 accentColor = effectiveAccent,
+                                deadzone = tuning.stickDeadzone,
+                                curveExponent = tuning.stickCurve.exponent,
                                 onValueChange = { x, y -> viewModel.updateLeftStick(x, y) },
                                 onClick = { viewModel.pulseButton(ControllerButtons.BTN_THUMB_L) }
                             )
@@ -222,6 +226,8 @@ fun ControllerSurfaceScreen(
                                 size = stickSize,
                                 label = if (activeProfile.usesNintendoFaceOrder) "L" else "LS",
                                 accentColor = effectiveAccent,
+                                deadzone = tuning.stickDeadzone,
+                                curveExponent = tuning.stickCurve.exponent,
                                 onValueChange = { x, y -> viewModel.updateLeftStick(x, y) },
                                 onClick = { viewModel.pulseButton(ControllerButtons.BTN_THUMB_L) }
                             )
@@ -276,6 +282,8 @@ fun ControllerSurfaceScreen(
                             else -> "RS"
                         },
                         accentColor = effectiveAccent,
+                        deadzone = tuning.stickDeadzone,
+                        curveExponent = tuning.stickCurve.exponent,
                         onValueChange = { x, y -> viewModel.updateRightStick(x, y) },
                         onClick = { viewModel.pulseButton(ControllerButtons.BTN_THUMB_R) }
                     )

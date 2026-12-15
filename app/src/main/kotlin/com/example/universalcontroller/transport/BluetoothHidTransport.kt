@@ -21,6 +21,7 @@ import com.example.universalcontroller.hid.HidDescriptors
 import com.example.universalcontroller.hid.HidReportEncoder
 import com.example.universalcontroller.model.ControllerProfile
 import com.example.universalcontroller.model.ControllerState
+import com.example.universalcontroller.model.KeyboardPreset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +61,9 @@ class BluetoothHidTransport(
 
     private val _keyboardMode = MutableStateFlow(false)
     val keyboardMode: StateFlow<Boolean> = _keyboardMode.asStateFlow()
+
+    @Volatile
+    var keyboardPreset: KeyboardPreset = KeyboardPreset.DEFAULT_WASD
 
     @SuppressLint("MissingPermission")
     fun setKeyboardMode(enabled: Boolean) {
@@ -221,7 +225,7 @@ class BluetoothHidTransport(
                     val useKb = _keyboardMode.value
                     val rptId = if (useKb) HidReportEncoder.REPORT_ID_KEYBOARD else HidReportEncoder.REPORT_ID_GAMEPAD
                     val initialReport = if (useKb) {
-                        HidReportEncoder.encodeKeyboardReport(latestState)
+                        HidReportEncoder.encodeKeyboardReport(latestState, keyboardPreset)
                     } else {
                         HidReportEncoder.encodeUniversalReport(latestState, latestProfile)
                     }
@@ -251,7 +255,7 @@ class BluetoothHidTransport(
             if (type == BluetoothHidDevice.REPORT_TYPE_INPUT) {
                 when (id.toInt()) {
                     HidReportEncoder.REPORT_ID_KEYBOARD -> {
-                        val kbReport = HidReportEncoder.encodeKeyboardReport(latestState)
+                        val kbReport = HidReportEncoder.encodeKeyboardReport(latestState, keyboardPreset)
                         bluetoothHidDevice?.replyReport(device, type, HidReportEncoder.REPORT_ID_KEYBOARD.toByte(), kbReport)
                     }
                     HidReportEncoder.REPORT_ID_GAMEPAD, 0 -> {
@@ -478,7 +482,7 @@ class BluetoothHidTransport(
         val useKeyboard = _keyboardMode.value
         val reportId = if (useKeyboard) HidReportEncoder.REPORT_ID_KEYBOARD else HidReportEncoder.REPORT_ID_GAMEPAD
         val report = if (useKeyboard) {
-            HidReportEncoder.encodeKeyboardReport(state)
+            HidReportEncoder.encodeKeyboardReport(state, keyboardPreset)
         } else {
             HidReportEncoder.encodeUniversalReport(state, profile)
         }

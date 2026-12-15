@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 @Composable
@@ -43,6 +44,7 @@ fun ThumbStick(
     label: String = "L",
     accentColor: Color = Color(0xFF107C10),
     deadzone: Float = 0.06f,
+    curveExponent: Float = 1.0f,
     onValueChange: (x: Float, y: Float) -> Unit,
     onClick: () -> Unit = {}
 ) {
@@ -53,7 +55,7 @@ fun ThumbStick(
     Box(
         modifier = modifier
             .size(size)
-            .pointerInput(size, deadzone) {
+            .pointerInput(size, deadzone, curveExponent) {
                 val center = Offset(this.size.width / 2f, this.size.height / 2f)
                 val maxRadius = min(this.size.width, this.size.height) / 2f
                 val thumbRadius = maxRadius * 0.40f
@@ -70,7 +72,8 @@ fun ThumbStick(
                     if (normDist < deadzone) {
                         onValueChange(0f, 0f)
                     } else {
-                        val scaled = (normDist - deadzone) / (1f - deadzone)
+                        val linear = ((normDist - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
+                        val scaled = linear.pow(curveExponent).coerceIn(0f, 1f)
                         val nx = (cos(angle) * scaled).coerceIn(-1f, 1f)
                         val ny = (-sin(angle) * scaled).coerceIn(-1f, 1f)
                         onValueChange(nx, ny)

@@ -3,3 +3,4 @@ vgamepad>=0.1.0; sys_platform == 'win32'
 pillow>=10.0.0
 segno>=1.6.0
 keyboard>=0.13.5
+pystray>=0.19.5

@@ -11,8 +11,8 @@ android {
     applicationId = "com.universal.controller"
     minSdk = 28
     targetSdk = 36
-    versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 3
-    versionName = (project.findProperty("appVersionName") as String?) ?: "1.2.0"
+    versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 4
+    versionName = (project.findProperty("appVersionName") as String?) ?: "1.3.0.0"
   }
 
   buildTypes {
@@ -82,6 +82,9 @@ dependencies {
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
+  // In-app QR Code Pairing Scanner (Play Services, no camera permission required)
+  implementation(libs.play.services.code.scanner)
 }
 
 tasks.withType<Test> {

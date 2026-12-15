@@ -4,6 +4,7 @@ import com.example.universalcontroller.hid.HidReportEncoder
 import com.example.universalcontroller.model.ControllerButtons
 import com.example.universalcontroller.model.ControllerProfile
 import com.example.universalcontroller.model.ControllerState
+import com.example.universalcontroller.model.KeyboardPreset
 import com.example.universalcontroller.protocol.UdpPacketEncoder
 import com.example.universalcontroller.update.AppUpdater
 import org.junit.Assert.assertEquals
@@ -145,6 +146,10 @@ class ControllerTest {
         assertTrue(keys.contains(0x1A)) // W
         assertTrue(keys.contains(0x2C)) // Space (A)
         assertTrue(keys.contains(0x29)) // Esc (Start)
+
+        val actionKb = HidReportEncoder.encodeKeyboardReport(state, KeyboardPreset.ACTION_PLATFORMER)
+        val actionKeys = actionKb.slice(2 until 8).map { it.toInt() and 0xFF }
+        assertTrue(actionKeys.contains(0x1D)) // Z (A)
     }
 
     @Test

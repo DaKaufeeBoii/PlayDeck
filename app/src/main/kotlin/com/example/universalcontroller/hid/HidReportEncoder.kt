@@ -3,6 +3,7 @@ package com.example.universalcontroller.hid
 import com.example.universalcontroller.model.ControllerButtons
 import com.example.universalcontroller.model.ControllerProfile
 import com.example.universalcontroller.model.ControllerState
+import com.example.universalcontroller.model.KeyboardPreset
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -95,46 +96,52 @@ object HidReportEncoder {
 
     /**
      * Encodes ControllerState into a standard 8-byte USB/Bluetooth HID Keyboard report (Report ID 2)
-     * so games that ignore DirectInput gamepads work out-of-the-box with zero PC software.
+     * using the selected KeyboardPreset.
      */
-    fun encodeKeyboardReport(state: ControllerState): ByteArray {
+    fun encodeKeyboardReport(
+        state: ControllerState,
+        preset: KeyboardPreset = KeyboardPreset.DEFAULT_WASD
+    ): ByteArray {
         val report = ByteArray(8)
         val keys = ArrayList<Byte>(6)
 
         fun addKey(hidUsage: Int) {
-            if (keys.size < 6) {
+            if (hidUsage != 0 && keys.size < 6) {
                 val b = hidUsage.toByte()
                 if (!keys.contains(b)) keys.add(b)
             }
         }
 
         // Left Stick + D-Pad -> W A S D
-        if (state.leftStickY > 0.35f || state.isButtonPressed(ControllerButtons.BTN_DPAD_UP)) addKey(0x1A)    // W
-        if (state.leftStickY < -0.35f || state.isButtonPressed(ControllerButtons.BTN_DPAD_DOWN)) addKey(0x16) // S
-        if (state.leftStickX < -0.35f || state.isButtonPressed(ControllerButtons.BTN_DPAD_LEFT)) addKey(0x04) // A
-        if (state.leftStickX > 0.35f || state.isButtonPressed(ControllerButtons.BTN_DPAD_RIGHT)) addKey(0x07) // D
+        if (state.leftStickY > 0.35f || state.isButtonPressed(ControllerButtons.BTN_DPAD_UP)) addKey(0x1A)
+        if (state.leftStickY < -0.35f || state.isButtonPressed(ControllerButtons.BTN_DPAD_DOWN)) addKey(0x16)
+        if (state.leftStickX < -0.35f || state.isButtonPressed(ControllerButtons.BTN_DPAD_LEFT)) addKey(0x04)
+        if (state.leftStickX > 0.35f || state.isButtonPressed(ControllerButtons.BTN_DPAD_RIGHT)) addKey(0x07)
 
         // Right Stick -> Arrow Keys
-        if (state.rightStickY > 0.35f) addKey(0x52)  // Up Arrow
-        if (state.rightStickY < -0.35f) addKey(0x51) // Down Arrow
-        if (state.rightStickX < -0.35f) addKey(0x50) // Left Arrow
-        if (state.rightStickX > 0.35f) addKey(0x4F)  // Right Arrow
+        if (state.rightStickY > 0.35f) addKey(0x52)
+        if (state.rightStickY < -0.35f) addKey(0x51)
+        if (state.rightStickX < -0.35f) addKey(0x50)
+        if (state.rightStickX > 0.35f) addKey(0x4F)
 
-        // Face Buttons & Shoulders -> Standard PC action keys
-        if (state.isButtonPressed(ControllerButtons.BTN_A)) addKey(0x2C)          // Space (Confirm / Jump)
-        if (state.isButtonPressed(ControllerButtons.BTN_B)) addKey(0x2A)          // Backspace (Cancel / Back)
-        if (state.isButtonPressed(ControllerButtons.BTN_X)) addKey(0x0D)          // J (Attack / Action)
-        if (state.isButtonPressed(ControllerButtons.BTN_Y)) addKey(0x0E)          // K (Special / Interact)
-        if (state.isButtonPressed(ControllerButtons.BTN_SHOULDER_L)) addKey(0x14) // Q
-        if (state.isButtonPressed(ControllerButtons.BTN_SHOULDER_R)) addKey(0x08) // E
+        if (state.isButtonPressed(ControllerButtons.BTN_A)) addKey(preset.keyA)
+        if (state.isButtonPressed(ControllerButtons.BTN_B)) addKey(preset.keyB)
+        if (state.isButtonPressed(ControllerButtons.BTN_X)) addKey(preset.keyX)
+        if (state.isButtonPressed(ControllerButtons.BTN_Y)) addKey(preset.keyY)
+        if (state.isButtonPressed(ControllerButtons.BTN_SHOULDER_L)) addKey(preset.keyLb)
+        if (state.isButtonPressed(ControllerButtons.BTN_SHOULDER_R)) addKey(preset.keyRb)
         if (state.isButtonPressed(ControllerButtons.BTN_TRIGGER_L_DIG) || state.leftTrigger > 0.5f) {
-            report[0] = (report[0].toInt() or 0x02).toByte() // Left Shift
+            if (preset.ltIsShift) {
+                report[0] = (report[0].toInt() or 0x02).toByte()
+            } else {
+                addKey(preset.keyLt)
+            }
         }
         if (state.isButtonPressed(ControllerButtons.BTN_TRIGGER_R_DIG) || state.rightTrigger > 0.5f) {
-            addKey(0x28) // Enter
+            addKey(preset.keyRt)
         }
-        if (state.isButtonPressed(ControllerButtons.BTN_BACK)) addKey(0x2B)       // Tab
-        if (state.isButtonPressed(ControllerButtons.BTN_START)) addKey(0x29)      // Escape
+        if (state.isButtonPressed(ControllerButtons.BTN_BACK)) addKey(preset.keyBack)
+        if (state.isButtonPressed(ControllerButtons.BTN_START)) addKey(preset.keyStart)
 
         for (i in keys.indices) {
             report[2 + i] = keys[i]
