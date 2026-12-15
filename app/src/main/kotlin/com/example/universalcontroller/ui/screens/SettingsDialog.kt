@@ -73,6 +73,7 @@ fun SettingsDialog(
     val isSdpRegistered by viewModel.isBluetoothSdpRegistered.collectAsState()
     val isBluetoothEnabled by viewModel.isBluetoothEnabled.collectAsState()
     val hasBluetoothPermission by viewModel.hasBluetoothPermission.collectAsState()
+    val bluetoothKeyboardMode by viewModel.bluetoothKeyboardMode.collectAsState()
     val showTouchpad by viewModel.showTouchpad.collectAsState()
     val isGyroEnabled by viewModel.isGyroEnabled.collectAsState()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
@@ -316,6 +317,18 @@ fun SettingsDialog(
                                         text = "Zero-server mode: works natively on Windows, macOS, Linux, Steam Deck, Android & iPadOS with no PC software or Python scripts.",
                                         color = Color.White.copy(alpha = 0.72f),
                                         fontSize = 11.sp
+                                    )
+
+                                    ToggleSettingRow(
+                                        label = "Universal Keyboard Mode (WASD + Keys)",
+                                        checked = bluetoothKeyboardMode,
+                                        accent = accent,
+                                        onCheckedChange = { viewModel.setBluetoothKeyboardMode(it) }
+                                    )
+                                    Text(
+                                        text = "Enable if a PC game ignores DirectInput gamepads (maps sticks to WASD/Arrows, A=Space, B=Backspace, X=J, Y=K, Start=Esc).",
+                                        color = Color.White.copy(alpha = 0.55f),
+                                        fontSize = 10.sp
                                     )
 
                                     Row(

@@ -58,6 +58,14 @@ class BluetoothHidTransport(
     private val _hasBluetoothPermission = MutableStateFlow(checkBluetoothPermission())
     val hasBluetoothPermission: StateFlow<Boolean> = _hasBluetoothPermission.asStateFlow()
 
+    private val _keyboardMode = MutableStateFlow(false)
+    val keyboardMode: StateFlow<Boolean> = _keyboardMode.asStateFlow()
+
+    fun setKeyboardMode(enabled: Boolean) {
+        _keyboardMode.value = enabled
+        lastReportSent = null
+    }
+
     private var bluetoothHidDevice: BluetoothHidDevice? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var isAppRegistered = false
@@ -223,10 +231,18 @@ class BluetoothHidTransport(
             Log.d(TAG, "onGetReport: type=$type, id=$id, bufferSize=$bufferSize")
             if (device == null) return
             // Windows queries initial input report upon connection. We MUST reply or Windows drops connection!
-            if (type == BluetoothHidDevice.REPORT_TYPE_INPUT &&
-                (id.toInt() == HidReportEncoder.REPORT_ID_GAMEPAD || id.toInt() == 0)) {
-                val report = HidReportEncoder.encodeUniversalReport(latestState, latestProfile)
-                bluetoothHidDevice?.replyReport(device, type, HidReportEncoder.REPORT_ID_GAMEPAD.toByte(), report)
+            if (type == BluetoothHidDevice.REPORT_TYPE_INPUT) {
+                when (id.toInt()) {
+                    HidReportEncoder.REPORT_ID_KEYBOARD -> {
+                        val kbReport = HidReportEncoder.encodeKeyboardReport(latestState)
+                        bluetoothHidDevice?.replyReport(device, type, HidReportEncoder.REPORT_ID_KEYBOARD.toByte(), kbReport)
+                    }
+                    HidReportEncoder.REPORT_ID_GAMEPAD, 0 -> {
+                        val report = HidReportEncoder.encodeUniversalReport(latestState, latestProfile)
+                        bluetoothHidDevice?.replyReport(device, type, HidReportEncoder.REPORT_ID_GAMEPAD.toByte(), report)
+                    }
+                    else -> bluetoothHidDevice?.reportError(device, BluetoothHidDevice.ERROR_RSP_INVALID_RPT_ID)
+                }
             } else {
                 bluetoothHidDevice?.reportError(device, BluetoothHidDevice.ERROR_RSP_INVALID_RPT_ID)
             }
@@ -444,7 +460,13 @@ class BluetoothHidTransport(
         if (!_isConnected.value) return
 
         val now = System.currentTimeMillis()
-        val report = HidReportEncoder.encodeUniversalReport(state, profile)
+        val useKeyboard = _keyboardMode.value
+        val reportId = if (useKeyboard) HidReportEncoder.REPORT_ID_KEYBOARD else HidReportEncoder.REPORT_ID_GAMEPAD
+        val report = if (useKeyboard) {
+            HidReportEncoder.encodeKeyboardReport(state)
+        } else {
+            HidReportEncoder.encodeUniversalReport(state, profile)
+        }
 
         // Prevent Bluetooth L2CAP queue saturation:
         // 1. If state hasn't changed, send keepalive at ~20Hz (every 50ms)
@@ -464,7 +486,7 @@ class BluetoothHidTransport(
         lastReportSent = report
 
         try {
-            hid.sendReport(device, HidReportEncoder.REPORT_ID_GAMEPAD, report)
+            hid.sendReport(device, reportId, report)
         } catch (e: Exception) {
             Log.e(TAG, "Error sending HID report: ${e.message}")
         }

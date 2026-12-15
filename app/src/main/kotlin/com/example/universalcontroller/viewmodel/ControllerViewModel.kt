@@ -53,6 +53,7 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     val isBluetoothSdpRegistered = btTransport.isSdpRegistered
     val isBluetoothEnabled = btTransport.isBluetoothEnabled
     val hasBluetoothPermission = btTransport.hasBluetoothPermission
+    val bluetoothKeyboardMode = btTransport.keyboardMode
 
     private val connPrefs = application.getSharedPreferences("playdeck_connection_prefs", Context.MODE_PRIVATE)
 
@@ -151,6 +152,7 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         usbTransport.setRumbleCallback(onRumble)
         btTransport.setRumbleCallback(onRumble)
 
+        btTransport.setKeyboardMode(connPrefs.getBoolean("bt_keyboard_mode", false))
         btTransport.setAutoConnectConfig(
             lastAddress = connPrefs.getString("last_bt_address", null),
             onConnected = { addr ->
@@ -283,6 +285,11 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             btTransport.refreshBondedDevices()
         }
+    }
+
+    fun setBluetoothKeyboardMode(enabled: Boolean) {
+        connPrefs.edit().putBoolean("bt_keyboard_mode", enabled).apply()
+        btTransport.setKeyboardMode(enabled)
     }
 
     private fun bindCurrentTransport() {
