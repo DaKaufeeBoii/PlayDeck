@@ -1,5 +1,6 @@
 package com.example.universalcontroller.transport
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -7,10 +8,15 @@ import android.bluetooth.BluetoothHidDevice
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.universalcontroller.hid.HidDescriptors
 import com.example.universalcontroller.hid.HidReportEncoder
 import com.example.universalcontroller.model.ControllerProfile
@@ -46,9 +52,18 @@ class BluetoothHidTransport(
     private val _isSdpRegistered = MutableStateFlow(false)
     val isSdpRegistered: StateFlow<Boolean> = _isSdpRegistered.asStateFlow()
 
+    private val _isBluetoothEnabled = MutableStateFlow(false)
+    val isBluetoothEnabled: StateFlow<Boolean> = _isBluetoothEnabled.asStateFlow()
+
+    private val _hasBluetoothPermission = MutableStateFlow(checkBluetoothPermission())
+    val hasBluetoothPermission: StateFlow<Boolean> = _hasBluetoothPermission.asStateFlow()
+
     private var bluetoothHidDevice: BluetoothHidDevice? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var isAppRegistered = false
+    private var isReceiverRegistered = false
+    private var preferredAutoConnectAddress: String? = null
+    private var onDeviceConnectedCallback: ((String) -> Unit)? = null
 
     @Volatile private var latestState: ControllerState = ControllerState()
     @Volatile private var latestProfile: ControllerProfile = ControllerProfile.XBOX
@@ -59,6 +74,75 @@ class BluetoothHidTransport(
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     }
     val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            when (intent?.action) {
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                    val enabled = state == BluetoothAdapter.STATE_ON
+                    _isBluetoothEnabled.value = enabled
+                    if (enabled) {
+                        _statusMessage.value = "Bluetooth enabled. Starting Gamepad HID..."
+                        start()
+                    } else if (state == BluetoothAdapter.STATE_OFF) {
+                        _isConnected.value = false
+                        _connectedDevice.value = null
+                        _isSdpRegistered.value = false
+                        isAppRegistered = false
+                        _statusMessage.value = "Bluetooth is turned off"
+                    }
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+                    val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    if (bondState == BluetoothDevice.BOND_BONDED) {
+                        refreshBondedDevices()
+                        if (device != null && !_isConnected.value && isAppRegistered) {
+                            _statusMessage.value = "Paired with ${device.name ?: device.address}! Connecting..."
+                            connectToDevice(device)
+                        }
+                    } else if (bondState == BluetoothDevice.BOND_NONE) {
+                        refreshBondedDevices()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun checkBluetoothPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    fun setAutoConnectConfig(lastAddress: String?, onConnected: (String) -> Unit) {
+        preferredAutoConnectAddress = lastAddress
+        onDeviceConnectedCallback = onConnected
+    }
+
+    private fun ensureReceiverRegistered() {
+        if (isReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(bluetoothReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            context.registerReceiver(bluetoothReceiver, filter)
+        }
+        isReceiverRegistered = true
+    }
 
     private val serviceListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -90,6 +174,13 @@ class BluetoothHidTransport(
             if (registered) {
                 _statusMessage.value = "Gamepad SDP Registered! Ready to connect."
                 refreshBondedDevices()
+                val targetAddr = preferredAutoConnectAddress
+                if (!_isConnected.value && !targetAddr.isNullOrBlank()) {
+                    val match = _bondedDevices.value.firstOrNull { it.address == targetAddr }
+                    if (match != null) {
+                        connectToDevice(match)
+                    }
+                }
             } else {
                 _statusMessage.value = "Failed to register HID profile (OEM restriction or BT busy)"
             }
@@ -103,6 +194,10 @@ class BluetoothHidTransport(
                     _connectedDevice.value = device
                     _isConnected.value = true
                     _statusMessage.value = "Connected as Gamepad to ${device?.name ?: device?.address}"
+                    device?.address?.let { addr ->
+                        preferredAutoConnectAddress = addr
+                        onDeviceConnectedCallback?.invoke(addr)
+                    }
                     // Send initial state immediately so host has initial report
                     val initialReport = HidReportEncoder.encodeUniversalReport(latestState, latestProfile)
                     try {
@@ -227,23 +322,60 @@ class BluetoothHidTransport(
         }
     }
 
+    @SuppressLint("MissingPermission")
+    fun requestEnableBluetooth() {
+        try {
+            val intent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            openBluetoothSettings()
+        }
+    }
+
     override fun setRumbleCallback(callback: (largeMotor: Int, smallMotor: Int) -> Unit) {
         // Bluetooth HID Output Report handler
     }
 
     @SuppressLint("MissingPermission")
     override fun start() {
+        val hasPerm = checkBluetoothPermission()
+        _hasBluetoothPermission.value = hasPerm
+        if (!hasPerm) {
+            _statusMessage.value = "Bluetooth permission missing. Please grant Bluetooth permissions."
+            return
+        }
+
+        ensureReceiverRegistered()
+
         val a = adapter
-        if (a == null || !a.isEnabled) {
-            _statusMessage.value = "Bluetooth is disabled. Please turn on Bluetooth."
+        val enabled = a != null && a.isEnabled
+        _isBluetoothEnabled.value = enabled
+        if (!enabled) {
+            _statusMessage.value = "Bluetooth is disabled. Tap 'Turn On Bluetooth' below."
             return
         }
 
         refreshBondedDevices()
 
+        if (bluetoothHidDevice != null && isAppRegistered) {
+            val targetAddr = preferredAutoConnectAddress
+            if (!_isConnected.value && !targetAddr.isNullOrBlank()) {
+                val match = _bondedDevices.value.firstOrNull { it.address == targetAddr }
+                if (match != null) {
+                    connectToDevice(match)
+                    return
+                }
+            }
+            _statusMessage.value = "Gamepad SDP Registered! Ready to connect."
+            return
+        }
+
         try {
-            a.getProfileProxy(context, serviceListener, BluetoothProfile.HID_DEVICE)
+            a!!.getProfileProxy(context, serviceListener, BluetoothProfile.HID_DEVICE)
         } catch (e: SecurityException) {
+            _hasBluetoothPermission.value = false
             _statusMessage.value = "Bluetooth permission missing. Please grant Bluetooth permissions."
         } catch (e: Exception) {
             _statusMessage.value = "Bluetooth HID Error: ${e.message}"
@@ -294,6 +426,12 @@ class BluetoothHidTransport(
         isAppRegistered = false
         _isSdpRegistered.value = false
         _isConnected.value = false
+        if (isReceiverRegistered) {
+            try {
+                context.unregisterReceiver(bluetoothReceiver)
+            } catch (_: Exception) {}
+            isReceiverRegistered = false
+        }
         _statusMessage.value = "Bluetooth Stopped"
     }
 

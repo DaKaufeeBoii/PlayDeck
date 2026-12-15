@@ -21,6 +21,12 @@ data class UpdateInfo(
     val sizeBytes: Long
 )
 
+sealed interface UpdateCheckResult {
+    data class UpdateAvailable(val info: UpdateInfo) : UpdateCheckResult
+    data class UpToDate(val currentVersion: String, val latestTag: String?) : UpdateCheckResult
+    data class Error(val message: String) : UpdateCheckResult
+}
+
 object AppUpdater {
     private val RELEASES_URLS = listOf(
         "https://api.github.com/repos/DaKaufeeBoii/PlayDeck/releases/latest",
@@ -29,15 +35,32 @@ object AppUpdater {
     private const val PREFS_NAME = "playdeck_updater"
     private const val KEY_DISMISSED_STAMP = "dismissed_stamp"
 
-    suspend fun checkForUpdate(context: Context, force: Boolean = false): UpdateInfo? = withContext(Dispatchers.IO) {
-        for (endpoint in RELEASES_URLS) {
-            val result = fetchFromEndpoint(context, endpoint, force)
-            if (result != null) return@withContext result
-        }
-        null
-    }
+    suspend fun checkForUpdateDetailed(context: Context, force: Boolean = false): UpdateCheckResult =
+        withContext(Dispatchers.IO) {
+            var lastError = "Could not reach GitHub Releases"
+            var latestSeenTag: String? = null
 
-    private fun fetchFromEndpoint(context: Context, endpoint: String, force: Boolean): UpdateInfo? {
+            for (endpoint in RELEASES_URLS) {
+                when (val result = fetchFromEndpoint(context, endpoint, force)) {
+                    is UpdateCheckResult.UpdateAvailable -> return@withContext result
+                    is UpdateCheckResult.UpToDate -> {
+                        latestSeenTag = result.latestTag
+                        return@withContext result
+                    }
+                    is UpdateCheckResult.Error -> lastError = result.message
+                }
+            }
+            if (latestSeenTag != null) {
+                UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME, latestSeenTag)
+            } else {
+                UpdateCheckResult.Error(lastError)
+            }
+        }
+
+    suspend fun checkForUpdate(context: Context, force: Boolean = false): UpdateInfo? =
+        (checkForUpdateDetailed(context, force) as? UpdateCheckResult.UpdateAvailable)?.info
+
+    private fun fetchFromEndpoint(context: Context, endpoint: String, force: Boolean): UpdateCheckResult {
         return try {
             val url = URL(endpoint)
             val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -47,14 +70,17 @@ object AppUpdater {
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "PlayDeck/${BuildConfig.VERSION_NAME}")
             }
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                return UpdateCheckResult.Error("GitHub returned HTTP ${conn.responseCode}")
+            }
 
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
             val tag = json.optString("tag_name", "latest")
             val title = json.optString("name", tag).ifBlank { tag }
             val notes = json.optString("body", "").trim()
-            val assets = json.optJSONArray("assets") ?: return null
+            val assets = json.optJSONArray("assets")
+                ?: return UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME, tag)
 
             var apkUrl = ""
             var assetUpdatedAt = json.optString("published_at", "")
@@ -70,28 +96,32 @@ object AppUpdater {
                     if (name.equals("PlayDeck-Controller.apk", ignoreCase = true)) break
                 }
             }
-            if (apkUrl.isBlank()) return null
+            if (apkUrl.isBlank()) {
+                return UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME, tag)
+            }
 
             val stamp = "$tag|$assetUpdatedAt"
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (!force && prefs.getString(KEY_DISMISSED_STAMP, null) == stamp) {
-                return null
+                return UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME, tag)
             }
 
-            if (tag != "latest" && !isNewerVersion(tag, BuildConfig.VERSION_NAME) && !force) {
-                return null
+            if (tag != "latest" && !isNewerVersion(tag, BuildConfig.VERSION_NAME)) {
+                return UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME, tag)
             }
 
-            UpdateInfo(
-                versionTag = tag,
-                title = title,
-                releaseNotes = notes,
-                apkUrl = apkUrl,
-                assetUpdatedAt = stamp,
-                sizeBytes = sizeBytes
+            UpdateCheckResult.UpdateAvailable(
+                UpdateInfo(
+                    versionTag = tag,
+                    title = title,
+                    releaseNotes = notes,
+                    apkUrl = apkUrl,
+                    assetUpdatedAt = stamp,
+                    sizeBytes = sizeBytes
+                )
             )
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            UpdateCheckResult.Error(e.message ?: "Network error")
         }
     }
 

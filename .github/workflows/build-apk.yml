@@ -34,14 +34,26 @@ jobs:
       - name: Extract App Version
         id: version
         run: |
-          VER=$(grep 'versionName' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
-          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+          BASE_VER=$(grep 'versionName' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          BASE_CODE=$(grep 'versionCode' app/build.gradle.kts | head -n 1 | sed -E 's/.*\?: ([0-9]+).*/\1/')
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+            TAG="${GITHUB_REF_NAME}"
+            CODE="$((BASE_CODE + GITHUB_RUN_NUMBER))"
+          else
+            VER="${BASE_VER}.${{ github.run_number }}"
+            TAG="v${VER}"
+            CODE="$((BASE_CODE + GITHUB_RUN_NUMBER))"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
 
       - name: Run Unit Tests
         run: ./gradlew test --no-daemon
 
       - name: Build Universal Release APK
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease -PappVersionCode=${{ steps.version.outputs.code }} -PappVersionName=${{ steps.version.outputs.version }} --no-daemon
 
       - name: Align & Sign Universal APK
         run: |

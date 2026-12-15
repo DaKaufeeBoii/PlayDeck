@@ -11,8 +11,8 @@ android {
     applicationId = "com.universal.controller"
     minSdk = 28
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.1.0"
+    versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 3
+    versionName = (project.findProperty("appVersionName") as String?) ?: "1.2.0"
   }
 
   buildTypes {

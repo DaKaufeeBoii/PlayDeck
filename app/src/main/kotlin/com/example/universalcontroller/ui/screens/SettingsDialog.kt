@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -45,18 +46,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.universalcontroller.BuildConfig
 import com.example.universalcontroller.transport.TransportMode
 import com.example.universalcontroller.viewmodel.ControllerViewModel
 
 private enum class SettingsTab(val label: String) {
     CONNECTION("Connection"),
     TUNING("Controls & Motion"),
-    WIIU_EMULATORS("Nintendo & Cemu Guide")
+    WIIU_EMULATORS("Nintendo & Cemu"),
+    UPDATES("Updates")
 }
 
 @Composable
 fun SettingsDialog(
     viewModel: ControllerViewModel,
+    onRequestBluetoothPermission: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val activeProfile by viewModel.activeProfile.collectAsState()
@@ -67,9 +71,15 @@ fun SettingsDialog(
     val bondedDevices by viewModel.bluetoothBondedDevices.collectAsState()
     val connectedDevice by viewModel.bluetoothConnectedDevice.collectAsState()
     val isSdpRegistered by viewModel.isBluetoothSdpRegistered.collectAsState()
+    val isBluetoothEnabled by viewModel.isBluetoothEnabled.collectAsState()
+    val hasBluetoothPermission by viewModel.hasBluetoothPermission.collectAsState()
     val showTouchpad by viewModel.showTouchpad.collectAsState()
     val isGyroEnabled by viewModel.isGyroEnabled.collectAsState()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
+    val availableUpdate by viewModel.availableUpdate.collectAsState()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
+    val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
+    val updateStatusMessage by viewModel.updateStatusMessage.collectAsState()
 
     var activeTab by remember { mutableStateOf(SettingsTab.CONNECTION) }
     var ipInput by remember { mutableStateOf(viewModel.hostIp) }
@@ -191,7 +201,12 @@ fun SettingsDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            TransportMode.entries.forEach { mode ->
+                            val orderedModes = listOf(
+                                TransportMode.BLUETOOTH_HID,
+                                TransportMode.WIFI_UDP,
+                                TransportMode.USB_WIRED
+                            )
+                            orderedModes.forEach { mode ->
                                 val isSelected = (transportMode == mode)
                                 Box(
                                     modifier = Modifier
@@ -212,12 +227,12 @@ fun SettingsDialog(
                                 ) {
                                     Text(
                                         text = when (mode) {
-                                            TransportMode.WIFI_UDP -> "Wi-Fi (UDP)"
-                                            TransportMode.USB_WIRED -> "Wired (USB)"
-                                            TransportMode.BLUETOOTH_HID -> "Bluetooth HID"
+                                            TransportMode.BLUETOOTH_HID -> "Bluetooth (No App)"
+                                            TransportMode.WIFI_UDP -> "Wi-Fi (Server)"
+                                            TransportMode.USB_WIRED -> "USB (Server)"
                                         },
                                         color = Color.White,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                     )
                                 }
@@ -297,6 +312,12 @@ fun SettingsDialog(
 
                             TransportMode.BLUETOOTH_HID -> {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "Zero-server mode: works natively on Windows, macOS, Linux, Steam Deck, Android & iPadOS with no PC software or Python scripts.",
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 11.sp
+                                    )
+
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -313,11 +334,34 @@ fun SettingsDialog(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = if (isSdpRegistered) "Active" else "Registering...",
+                                            text = when {
+                                                !hasBluetoothPermission -> "Permission Needed"
+                                                !isBluetoothEnabled -> "Bluetooth Off"
+                                                isSdpRegistered -> "Active"
+                                                else -> "Registering..."
+                                            },
                                             color = if (isSdpRegistered) Color(0xFF69F0AE) else Color(0xFFFFD54F),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
                                         )
+                                    }
+
+                                    if (!hasBluetoothPermission) {
+                                        Button(
+                                            onClick = onRequestBluetoothPermission,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.buttonColors(containerColor = primary)
+                                        ) {
+                                            Text("Grant Bluetooth Permission", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    } else if (!isBluetoothEnabled) {
+                                        Button(
+                                            onClick = { viewModel.requestEnableBluetooth() },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.buttonColors(containerColor = primary)
+                                        ) {
+                                            Text("Turn On Bluetooth", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
 
                                     Row(
@@ -359,6 +403,14 @@ fun SettingsDialog(
                                         )
                                     }
 
+                                    if (bondedDevices.isEmpty()) {
+                                        Text(
+                                            text = "No paired devices yet. Tap 'Make Discoverable' above, then pair from your laptop or target device's Bluetooth settings.",
+                                            color = Color.White.copy(alpha = 0.55f),
+                                            fontSize = 11.sp
+                                        )
+                                    }
+
                                     bondedDevices.forEach { device ->
                                         val isThisConnected = (connectedDevice?.address == device.address && isConnected)
                                         Row(
@@ -383,14 +435,17 @@ fun SettingsDialog(
                                                 Text(device.address, color = Color.Gray, fontSize = 10.sp)
                                             }
                                             Button(
-                                                onClick = { viewModel.connectBluetoothDevice(device) },
+                                                onClick = {
+                                                    if (isThisConnected) viewModel.disconnectBluetoothDevice()
+                                                    else viewModel.connectBluetoothDevice(device)
+                                                },
                                                 colors = ButtonDefaults.buttonColors(
                                                     containerColor = if (isThisConnected) Color(0xFF16A34A) else primary
                                                 ),
                                                 shape = RoundedCornerShape(6.dp),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                             ) {
-                                                Text(if (isThisConnected) "Connected" else "Connect", fontSize = 11.sp)
+                                                Text(if (isThisConnected) "Disconnect" else "Connect", fontSize = 11.sp)
                                             }
                                         }
                                     }
@@ -529,6 +584,105 @@ fun SettingsDialog(
                                 title = "Real Wii U / Switch Hardware Note",
                                 body = "Stock unmodded Nintendo consoles use proprietary wireless protocols. Modded Wii U consoles can bridge via Bloopair or HID-to-VPAD; PC emulators work natively via Wi-Fi UDP, USB, or Bluetooth HID."
                             )
+                        }
+                    }
+
+                    SettingsTab.UPDATES -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GuideInfoBlock(
+                                title = "PlayDeck v${BuildConfig.VERSION_NAME}",
+                                body = "Source: github.com/DaKaufeeBoii/PlayDeck · Checks GitHub Releases for new APKs and installs directly inside the app."
+                            )
+
+                            Button(
+                                onClick = { viewModel.checkForUpdates(force = true) },
+                                enabled = !isCheckingUpdate && updateDownloadProgress == null,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = primary)
+                            ) {
+                                Text(
+                                    text = if (isCheckingUpdate) "Checking GitHub Releases..." else "Check for Updates",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            if (!updateStatusMessage.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.Black.copy(alpha = 0.35f))
+                                        .padding(10.dp)
+                                ) {
+                                    Text(
+                                        text = updateStatusMessage!!,
+                                        color = if (availableUpdate != null) Color(0xFF00E676) else Color.White.copy(alpha = 0.85f),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+
+                            availableUpdate?.let { info ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White.copy(alpha = 0.05f))
+                                        .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "NEW VERSION · ${info.versionTag.uppercase()}",
+                                        color = accent,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 1.sp
+                                    )
+                                    Text(
+                                        text = info.title,
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (info.sizeBytes > 0L) {
+                                        val sizeMb = String.format(java.util.Locale.US, "%.1f MB", info.sizeBytes / (1024f * 1024f))
+                                        Text(
+                                            text = "APK Size: $sizeMb",
+                                            color = Color.White.copy(alpha = 0.6f),
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    if (info.releaseNotes.isNotBlank()) {
+                                        Text(
+                                            text = info.releaseNotes,
+                                            color = Color.White.copy(alpha = 0.78f),
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    if (updateDownloadProgress != null) {
+                                        LinearProgressIndicator(
+                                            progress = { updateDownloadProgress ?: 0f },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            color = accent
+                                        )
+                                        Text(
+                                            text = "Downloading APK (${((updateDownloadProgress ?: 0f) * 100).toInt()}%)...",
+                                            color = Color.White.copy(alpha = 0.75f),
+                                            fontSize = 11.sp
+                                        )
+                                    } else {
+                                        Button(
+                                            onClick = { viewModel.downloadAndInstallUpdate() },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
+                                        ) {
+                                            Text("Download & Install Update", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

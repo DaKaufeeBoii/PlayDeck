@@ -147,38 +147,40 @@ fun HelpCenterDialog(
                     HelpTab.CONNECT -> {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             HelpStepCard(
+                                icon = Icons.Rounded.Bluetooth,
+                                accent = Color(0xFF00E676),
+                                title = "Option 1: Direct Bluetooth HID (Recommended · Zero Software Needed)",
+                                steps = listOf(
+                                    "Works out-of-the-box on Windows, macOS, Linux, Steam Deck, Android, Android TV & iPadOS — no Python, no servers, no drivers.",
+                                    "In Settings -> Connection, verify 'Driverless HID Gamepad Service' says Active (it starts automatically).",
+                                    "Tap 'Make Discoverable', then pair your phone from your laptop or target device's Bluetooth settings.",
+                                    "Once paired, PlayDeck auto-connects as a native Gamepad (or tap Connect next to your device in Paired Devices).",
+                                    "Tip: If your phone was previously paired for audio/files, Remove Device on the PC first and re-pair while PlayDeck is open."
+                                ),
+                                codeSnippet = null
+                            )
+                            HelpStepCard(
                                 icon = Icons.Rounded.Wifi,
                                 accent = Color(0xFF38BDF8),
-                                title = "Option 1: Wi-Fi Wireless (UDP · Best for Gyro, Touch & Rumble)",
+                                title = "Option 2: Wi-Fi Wireless (UDP · Optional PC Server for Gyro & Touch)",
                                 steps = listOf(
+                                    "Only needed if you want Cemu/Dolphin DSU motion & touch screen or ViGEm rumble over Wi-Fi.",
                                     "On Windows, install ViGEmBus driver and run: pip install -r pc_companion/requirements.txt",
                                     "Start the companion server on your PC: python companion_server.py --mode xbox",
-                                    "Note the local IP printed in terminal (e.g. 192.168.1.50:27960).",
-                                    "In PlayDeck -> Settings -> Connection, select Wi-Fi (UDP), enter your PC IP, and tap Connect."
+                                    "In PlayDeck -> Settings -> Connection, select Wi-Fi (Server), enter your PC IP, and tap Connect."
                                 ),
                                 codeSnippet = "python companion_server.py --mode xbox"
                             )
                             HelpStepCard(
                                 icon = Icons.Rounded.Usb,
-                                accent = Color(0xFF00E676),
-                                title = "Option 2: Wired USB (1ms Latency · 1000Hz Esports Mode)",
+                                accent = Color(0xFFA78BFA),
+                                title = "Option 3: Wired USB (1ms Latency · Optional PC Server)",
                                 steps = listOf(
                                     "Enable USB Debugging on your Android phone and plug in via USB cable.",
                                     "Run the ADB port tunnel on your PC, then start companion_server.py.",
-                                    "In PlayDeck -> Settings -> Connection, pick Wired (USB) and tap Connect."
+                                    "In PlayDeck -> Settings -> Connection, pick USB (Server) and tap Connect."
                                 ),
                                 codeSnippet = "adb reverse tcp:8080 tcp:8080"
-                            )
-                            HelpStepCard(
-                                icon = Icons.Rounded.Bluetooth,
-                                accent = Color(0xFFA78BFA),
-                                title = "Option 3: Direct Bluetooth HID (No PC Software Required)",
-                                steps = listOf(
-                                    "Select Bluetooth HID in Settings and wait until 'Driverless HID Gamepad Service' says Active.",
-                                    "Tap 'Make Discoverable', then pair your phone from Windows / Linux / macOS / Steam Deck / Android TV.",
-                                    "If your phone was previously paired as an audio/file phone, Remove Device on PC first and re-pair."
-                                ),
-                                codeSnippet = null
                             )
                         }
                     }

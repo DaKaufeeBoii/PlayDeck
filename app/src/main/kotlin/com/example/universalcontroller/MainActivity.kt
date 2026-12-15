@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -40,10 +41,12 @@ import com.example.universalcontroller.viewmodel.ControllerViewModel
 
 class MainActivity : ComponentActivity() {
 
+    private val controllerViewModel: ControllerViewModel by viewModels()
+
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
-        // Permissions handled
+        controllerViewModel.onBluetoothPermissionsGranted()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,7 +67,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Color.Black
                 ) {
-                    val viewModel: ControllerViewModel = viewModel()
+                    val viewModel = controllerViewModel
                     val destination by viewModel.destination.collectAsState()
                     val activeProfile by viewModel.activeProfile.collectAsState()
 
@@ -112,6 +115,7 @@ class MainActivity : ComponentActivity() {
                     if (showSettingsDialog) {
                         SettingsDialog(
                             viewModel = viewModel,
+                            onRequestBluetoothPermission = { checkPermissions() },
                             onDismiss = { showSettingsDialog = false }
                         )
                     }

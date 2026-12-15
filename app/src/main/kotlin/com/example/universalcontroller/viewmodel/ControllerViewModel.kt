@@ -1,6 +1,7 @@
 package com.example.universalcontroller.viewmodel
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -18,6 +19,7 @@ import com.example.universalcontroller.transport.NetworkUdpTransport
 import com.example.universalcontroller.transport.TransportMode
 import com.example.universalcontroller.transport.UsbAdbTransport
 import com.example.universalcontroller.update.AppUpdater
+import com.example.universalcontroller.update.UpdateCheckResult
 import com.example.universalcontroller.update.UpdateInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +51,10 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     val bluetoothBondedDevices = btTransport.bondedDevices
     val bluetoothConnectedDevice = btTransport.connectedDevice
     val isBluetoothSdpRegistered = btTransport.isSdpRegistered
+    val isBluetoothEnabled = btTransport.isBluetoothEnabled
+    val hasBluetoothPermission = btTransport.hasBluetoothPermission
+
+    private val connPrefs = application.getSharedPreferences("playdeck_connection_prefs", Context.MODE_PRIVATE)
 
     private val _destination = MutableStateFlow<AppDestination>(AppDestination.ConsoleHub)
     val destination: StateFlow<AppDestination> = _destination.asStateFlow()
@@ -56,10 +62,20 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     private val _hubFocusedProfile = MutableStateFlow(ControllerProfile.WII_U)
     val hubFocusedProfile: StateFlow<ControllerProfile> = _hubFocusedProfile.asStateFlow()
 
-    private val _transportMode = MutableStateFlow(TransportMode.WIFI_UDP)
+    private val initialTransportMode = run {
+        val saved = connPrefs.getString("transport_mode", TransportMode.BLUETOOTH_HID.name)
+        runCatching { TransportMode.valueOf(saved ?: TransportMode.BLUETOOTH_HID.name) }
+            .getOrDefault(TransportMode.BLUETOOTH_HID)
+    }
+
+    private val _transportMode = MutableStateFlow(initialTransportMode)
     val transportMode: StateFlow<TransportMode> = _transportMode.asStateFlow()
 
-    private var currentTransport: IControllerTransport = udpTransport
+    private var currentTransport: IControllerTransport = when (initialTransportMode) {
+        TransportMode.WIFI_UDP -> udpTransport
+        TransportMode.USB_WIRED -> usbTransport
+        TransportMode.BLUETOOTH_HID -> btTransport
+    }
 
     private val _activeProfile = MutableStateFlow(ControllerProfile.WII_U)
     val activeProfile: StateFlow<ControllerProfile> = _activeProfile.asStateFlow()
@@ -93,6 +109,9 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _isCheckingUpdate = MutableStateFlow(false)
     val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateStatusMessage = MutableStateFlow<String?>(null)
+    val updateStatusMessage: StateFlow<String?> = _updateStatusMessage.asStateFlow()
 
     private val _themeConfig = MutableStateFlow(ThemePreferences.load(application))
     val themeConfig: StateFlow<ControllerThemeConfig> = _themeConfig.asStateFlow()
@@ -132,7 +151,17 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         usbTransport.setRumbleCallback(onRumble)
         btTransport.setRumbleCallback(onRumble)
 
+        btTransport.setAutoConnectConfig(
+            lastAddress = connPrefs.getString("last_bt_address", null),
+            onConnected = { addr ->
+                connPrefs.edit().putString("last_bt_address", addr).apply()
+            }
+        )
+
         bindCurrentTransport()
+        if (_transportMode.value == TransportMode.BLUETOOTH_HID) {
+            btTransport.start()
+        }
         startDispatchLoop()
         checkForUpdates(force = false)
     }
@@ -140,9 +169,28 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     fun checkForUpdates(force: Boolean = true) {
         if (_isCheckingUpdate.value) return
         _isCheckingUpdate.value = true
+        if (force) {
+            _updateStatusMessage.value = "Checking GitHub Releases..."
+        }
         viewModelScope.launch {
-            val info = AppUpdater.checkForUpdate(getApplication(), force = force)
-            _availableUpdate.value = info
+            when (val result = AppUpdater.checkForUpdateDetailed(getApplication(), force = force)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _availableUpdate.value = result.info
+                    _updateStatusMessage.value = "Update ${result.info.versionTag} is available!"
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _availableUpdate.value = null
+                    if (force) {
+                        val latest = result.latestTag?.let { " (latest: $it)" } ?: ""
+                        _updateStatusMessage.value = "You're up to date on v${result.currentVersion}$latest."
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (force) {
+                        _updateStatusMessage.value = "Update check failed: ${result.message}"
+                    }
+                }
+            }
             _isCheckingUpdate.value = false
         }
     }
@@ -151,11 +199,15 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         val info = _availableUpdate.value ?: return
         if (_updateDownloadProgress.value != null) return
         _updateDownloadProgress.value = 0f
+        _updateStatusMessage.value = "Downloading ${info.versionTag}..."
         viewModelScope.launch {
-            AppUpdater.downloadAndInstall(getApplication(), info.apkUrl) { progress ->
+            val ok = AppUpdater.downloadAndInstall(getApplication(), info.apkUrl) { progress ->
                 _updateDownloadProgress.value = progress
             }
             _updateDownloadProgress.value = null
+            if (!ok) {
+                _updateStatusMessage.value = "Download failed. Check your connection and try again."
+            }
         }
     }
 
@@ -205,6 +257,10 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         btTransport.connectToDevice(device)
     }
 
+    fun disconnectBluetoothDevice() {
+        btTransport.disconnectDevice()
+    }
+
     fun makePhoneDiscoverable() {
         btTransport.makeDiscoverable()
     }
@@ -213,8 +269,20 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         btTransport.openBluetoothSettings()
     }
 
+    fun requestEnableBluetooth() {
+        btTransport.requestEnableBluetooth()
+    }
+
     fun refreshBluetoothDevices() {
         btTransport.refreshBondedDevices()
+    }
+
+    fun onBluetoothPermissionsGranted() {
+        if (_transportMode.value == TransportMode.BLUETOOTH_HID) {
+            btTransport.start()
+        } else {
+            btTransport.refreshBondedDevices()
+        }
     }
 
     private fun bindCurrentTransport() {
@@ -230,6 +298,7 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         if (_transportMode.value == mode) return
         currentTransport.stop()
         _transportMode.value = mode
+        connPrefs.edit().putString("transport_mode", mode.name).apply()
         currentTransport = when (mode) {
             TransportMode.WIFI_UDP -> udpTransport
             TransportMode.USB_WIRED -> usbTransport
