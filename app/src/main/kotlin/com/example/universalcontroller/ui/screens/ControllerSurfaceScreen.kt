@@ -2,6 +2,8 @@ package com.example.universalcontroller.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -21,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -28,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +41,7 @@ import com.example.universalcontroller.model.ControllerLayoutStyle
 import com.example.universalcontroller.model.ControllerProfile
 import com.example.universalcontroller.ui.components.ActionButtonGroup
 import com.example.universalcontroller.ui.components.ConsoleGuideDrawer
+import com.example.universalcontroller.ui.components.ControllerArtworkBackdrop
 import com.example.universalcontroller.ui.components.ControllerTopBar
 import com.example.universalcontroller.ui.components.Dpad
 import com.example.universalcontroller.ui.components.ShoulderCluster
@@ -49,6 +55,8 @@ import kotlin.math.min
 fun ControllerSurfaceScreen(
     viewModel: ControllerViewModel,
     onOpenSettings: () -> Unit,
+    onOpenThemes: () -> Unit,
+    onOpenHelp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeProfile by viewModel.activeProfile.collectAsState()
@@ -58,6 +66,13 @@ fun ControllerSurfaceScreen(
     val isGyroEnabled by viewModel.isGyroEnabled.collectAsState()
     val showTouchpad by viewModel.showTouchpad.collectAsState()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
+    val themeConfig by viewModel.themeConfig.collectAsState()
+    val turboEnabled by viewModel.turboEnabled.collectAsState()
+    val micMuted by viewModel.micMuted.collectAsState()
+    val controllerState by viewModel.controllerState.collectAsState()
+
+    val effectiveAccent = themeConfig.customAccentHex?.let { Color(it) } ?: activeProfile.accentColor
+    val buttonAlpha = themeConfig.buttonAlpha
 
     var showGuideDrawer by remember { mutableStateOf(false) }
 
@@ -73,44 +88,37 @@ fun ControllerSurfaceScreen(
         val shoulderHeight = (42f * scale).dp
         val shoulderWidth = (60f * scale).dp
 
-        // Console Hardware Chassis & Signature Lightbars
+        // Gboard-style Customizable Artwork Backdrop
+        ControllerArtworkBackdrop(
+            profile = activeProfile,
+            theme = themeConfig,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Signature Console Hardware Contours & Adaptive Lightbars
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Deep radial hardware surface
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        activeProfile.primaryColor.copy(alpha = 0.22f),
-                        activeProfile.surfaceColor,
-                        Color(0xFF05070B)
-                    ),
-                    center = Offset(size.width / 2f, size.height * 0.25f),
-                    radius = size.width * 0.72f
-                )
-            )
-
-            // Outer sculpted bezel contour
             val inset = 8.dp.toPx()
-            drawRoundRect(
-                color = activeProfile.accentColor.copy(alpha = 0.16f),
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - inset * 2, size.height - inset * 2),
-                cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
-                style = Stroke(width = 1.4.dp.toPx())
-            )
+            if (themeConfig.showKeyBorders) {
+                drawRoundRect(
+                    color = effectiveAccent.copy(alpha = 0.22f),
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - inset * 2, size.height - inset * 2),
+                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+            }
 
-            // Signature Console Edge Lightbars
             when (activeProfile) {
                 ControllerProfile.SWITCH -> {
-                    // Neon Cyan left rail & Neon Red right rail
                     drawLine(
-                        color = Color(0xFF00C3E3).copy(alpha = 0.65f),
+                        color = Color(0xFF00C3E3).copy(alpha = 0.7f),
                         start = Offset(inset + 2.dp.toPx(), size.height * 0.22f),
                         end = Offset(inset + 2.dp.toPx(), size.height * 0.78f),
                         strokeWidth = 3.5.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = Color(0xFFE60012).copy(alpha = 0.65f),
+                        color = Color(0xFFE60012).copy(alpha = 0.7f),
                         start = Offset(size.width - inset - 2.dp.toPx(), size.height * 0.22f),
                         end = Offset(size.width - inset - 2.dp.toPx(), size.height * 0.78f),
                         strokeWidth = 3.5.dp.toPx(),
@@ -118,27 +126,29 @@ fun ControllerSurfaceScreen(
                     )
                 }
                 ControllerProfile.PLAYSTATION -> {
-                    // DualSense V-Lightbar glow flanking top center
+                    // DualSense adaptive V-lightbar intensity responds to triggers & mic mute
+                    val triggerPulse = maxOf(controllerState.leftTrigger, controllerState.rightTrigger)
+                    val barColor = if (micMuted) Color(0xFFFF9800) else Color(0xFF38A1FF)
+                    val barAlpha = (0.48f + triggerPulse * 0.48f).coerceIn(0.45f, 0.96f)
                     drawLine(
-                        color = Color(0xFF38A1FF).copy(alpha = 0.55f),
+                        color = barColor.copy(alpha = barAlpha),
                         start = Offset(size.width * 0.34f, inset + 4.dp.toPx()),
                         end = Offset(size.width * 0.38f, size.height * 0.22f),
-                        strokeWidth = 3.dp.toPx(),
+                        strokeWidth = 3.2.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = Color(0xFF38A1FF).copy(alpha = 0.55f),
+                        color = barColor.copy(alpha = barAlpha),
                         start = Offset(size.width * 0.66f, inset + 4.dp.toPx()),
                         end = Offset(size.width * 0.62f, size.height * 0.22f),
-                        strokeWidth = 3.dp.toPx(),
+                        strokeWidth = 3.2.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
                 ControllerProfile.WII_U -> {
-                    // Glossy Wii U Cyan Top Horizon Accent
                     drawLine(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, Color(0xFF29D4FF).copy(alpha = 0.65f), Color.Transparent)
+                            colors = listOf(Color.Transparent, Color(0xFF29D4FF).copy(alpha = 0.7f), Color.Transparent)
                         ),
                         start = Offset(size.width * 0.22f, inset + 2.dp.toPx()),
                         end = Offset(size.width * 0.78f, inset + 2.dp.toPx()),
@@ -158,14 +168,16 @@ fun ControllerSurfaceScreen(
         ) {
             // TOP ROW: Left Shoulder | Clean HUD Pill | Right Shoulder
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = buttonAlpha },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ShoulderCluster(
                     bumperLabel = activeProfile.buttonLabels.l1,
                     triggerLabel = activeProfile.buttonLabels.l2,
-                    accentColor = activeProfile.accentColor,
+                    accentColor = effectiveAccent,
                     isRightSide = false,
                     compactWidth = shoulderWidth,
                     height = shoulderHeight,
@@ -192,7 +204,7 @@ fun ControllerSurfaceScreen(
                 ShoulderCluster(
                     bumperLabel = activeProfile.buttonLabels.r1,
                     triggerLabel = activeProfile.buttonLabels.r2,
-                    accentColor = activeProfile.accentColor,
+                    accentColor = effectiveAccent,
                     isRightSide = true,
                     compactWidth = shoulderWidth,
                     height = shoulderHeight,
@@ -210,11 +222,12 @@ fun ControllerSurfaceScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(bottom = 4.dp),
+                    .padding(bottom = 4.dp)
+                    .graphicsLayer { alpha = buttonAlpha },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                // LEFT CLUSTER (Console-specific stick & D-pad geometry)
+                // LEFT CLUSTER
                 when (activeProfile.layoutStyle) {
                     ControllerLayoutStyle.SYMMETRIC_PS -> {
                         Row(
@@ -223,13 +236,13 @@ fun ControllerSurfaceScreen(
                         ) {
                             Dpad(
                                 size = dpadSize,
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 onDirectionChange = { u, d, l, r -> viewModel.updateDpad(u, d, l, r) }
                             )
                             ThumbStick(
                                 size = stickSize,
                                 label = "L3",
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 onValueChange = { x, y -> viewModel.updateLeftStick(x, y) },
                                 onClick = { viewModel.pulseButton(ControllerButtons.BTN_THUMB_L) }
                             )
@@ -237,14 +250,13 @@ fun ControllerSurfaceScreen(
                     }
 
                     ControllerLayoutStyle.SNES -> {
-                        // Authentic D-Pad primary focus on left
                         Box(
                             modifier = Modifier.padding(start = (14f * scale).dp, bottom = (6f * scale).dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Dpad(
                                 size = (144f * scale).dp,
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 onDirectionChange = { u, d, l, r -> viewModel.updateDpad(u, d, l, r) }
                             )
                         }
@@ -258,7 +270,7 @@ fun ControllerSurfaceScreen(
                             ThumbStick(
                                 size = stickSize,
                                 label = if (activeProfile == ControllerProfile.N64) "STICK" else "L",
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 capColor = Color(0xFFD5DAE3),
                                 isOctagonalGate = true,
                                 onValueChange = { x, y -> viewModel.updateLeftStick(x, y) },
@@ -266,7 +278,7 @@ fun ControllerSurfaceScreen(
                             )
                             Dpad(
                                 size = (104f * scale).dp,
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 onDirectionChange = { u, d, l, r -> viewModel.updateDpad(u, d, l, r) }
                             )
                         }
@@ -280,14 +292,14 @@ fun ControllerSurfaceScreen(
                             ThumbStick(
                                 size = stickSize,
                                 label = "PAD",
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 isCirclePad = true,
                                 onValueChange = { x, y -> viewModel.updateLeftStick(x, y) },
                                 onClick = { viewModel.pulseButton(ControllerButtons.BTN_THUMB_L) }
                             )
                             Dpad(
                                 size = (108f * scale).dp,
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 onDirectionChange = { u, d, l, r -> viewModel.updateDpad(u, d, l, r) }
                             )
                         }
@@ -301,21 +313,20 @@ fun ControllerSurfaceScreen(
                             ThumbStick(
                                 size = stickSize,
                                 label = "NUNCHUK",
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 capColor = Color(0xFFE2E8F0),
                                 onValueChange = { x, y -> viewModel.updateLeftStick(x, y) },
                                 onClick = { viewModel.pulseButton(ControllerButtons.BTN_THUMB_L) }
                             )
                             Dpad(
                                 size = (104f * scale).dp,
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 onDirectionChange = { u, d, l, r -> viewModel.updateDpad(u, d, l, r) }
                             )
                         }
                     }
 
                     else -> {
-                        // Wii U GamePad, Switch, Xbox, Universal
                         Row(
                             horizontalArrangement = Arrangement.spacedBy((14f * scale).dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -323,20 +334,20 @@ fun ControllerSurfaceScreen(
                             ThumbStick(
                                 size = stickSize,
                                 label = if (activeProfile.usesNintendoFaceOrder) "L" else "LS",
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 onValueChange = { x, y -> viewModel.updateLeftStick(x, y) },
                                 onClick = { viewModel.pulseButton(ControllerButtons.BTN_THUMB_L) }
                             )
                             Dpad(
                                 size = dpadSize,
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 onDirectionChange = { u, d, l, r -> viewModel.updateDpad(u, d, l, r) }
                             )
                         }
                     }
                 }
 
-                // CENTER DECK: System Bridge + Optional Touch Screen / Wii U LCD / Wii IR Pad
+                // CENTER DECK: System Bridge + Per-Console Signature Feature Pills + Touchpad
                 Column(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
@@ -351,13 +362,29 @@ fun ControllerSurfaceScreen(
                         }
                     )
 
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Signature Per-Console Feature Strip
+                    ConsoleSpecialFeatureBar(
+                        profile = activeProfile,
+                        accent = effectiveAccent,
+                        isGyroEnabled = isGyroEnabled,
+                        turboEnabled = turboEnabled,
+                        micMuted = micMuted,
+                        onWiiShake = { viewModel.triggerWiiShake() },
+                        onZeroGyro = { viewModel.zeroGyro() },
+                        onToggleTurbo = { viewModel.toggleTurbo() },
+                        onToggleMicMute = { viewModel.toggleMicMute() },
+                        onCaptureOrTv = { viewModel.pulseButton(ControllerButtons.BTN_TOUCH_CLICK) }
+                    )
+
                     if (showTouchpad) {
-                        Spacer(modifier = Modifier.height((10f * scale).dp))
+                        Spacer(modifier = Modifier.height((8f * scale).dp))
                         TouchpadSurface(
                             profile = activeProfile,
-                            accentColor = activeProfile.accentColor,
-                            width = (176f * scale).dp,
-                            height = (104f * scale).dp,
+                            accentColor = effectiveAccent,
+                            width = (174f * scale).dp,
+                            height = (98f * scale).dp,
                             onTouchpadChange = { x, y, active, clicked ->
                                 viewModel.updateTouchpad(x, y, active, clicked)
                             },
@@ -367,19 +394,10 @@ fun ControllerSurfaceScreen(
                                 }
                             }
                         )
-                    } else {
-                        Spacer(modifier = Modifier.height((8f * scale).dp))
-                        Text(
-                            text = activeProfile.brandTag,
-                            color = Color.White.copy(alpha = 0.20f),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.6.sp
-                        )
                     }
                 }
 
-                // RIGHT CLUSTER (Console-specific right stick / C-stick & Action Buttons)
+                // RIGHT CLUSTER
                 when (activeProfile.layoutStyle) {
                     ControllerLayoutStyle.SNES -> {
                         Box(
@@ -454,7 +472,6 @@ fun ControllerSurfaceScreen(
                     }
 
                     else -> {
-                        // Wii U, Switch, PS5, Xbox, 3DS, Universal
                         Row(
                             horizontalArrangement = Arrangement.spacedBy((14f * scale).dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -466,7 +483,7 @@ fun ControllerSurfaceScreen(
                                     ControllerProfile.WII_U, ControllerProfile.SWITCH, ControllerProfile.NINTENDO_3DS -> "R"
                                     else -> "RS"
                                 },
-                                accentColor = activeProfile.accentColor,
+                                accentColor = effectiveAccent,
                                 onValueChange = { x, y -> viewModel.updateRightStick(x, y) },
                                 onClick = { viewModel.pulseButton(ControllerButtons.BTN_THUMB_R) }
                             )
@@ -483,7 +500,7 @@ fun ControllerSurfaceScreen(
             }
         }
 
-        // Slide-over Console Guide Overlay Drawer (Image 5 inspired)
+        // Slide-over Console Guide Overlay Drawer
         ConsoleGuideDrawer(
             visible = showGuideDrawer,
             activeProfile = activeProfile,
@@ -495,10 +512,98 @@ fun ControllerSurfaceScreen(
             onDismiss = { showGuideDrawer = false },
             onReturnToHub = { viewModel.returnToConsoleHub() },
             onOpenSettings = onOpenSettings,
+            onOpenThemes = onOpenThemes,
+            onOpenHelp = onOpenHelp,
             onToggleGyro = { viewModel.toggleGyro() },
             onToggleTouchpad = { viewModel.toggleTouchpad() },
             onToggleHaptics = { viewModel.setHapticsEnabled(!hapticsEnabled) },
             onSelectProfile = { viewModel.setProfile(it) }
+        )
+    }
+}
+
+@Composable
+private fun ConsoleSpecialFeatureBar(
+    profile: ControllerProfile,
+    accent: Color,
+    isGyroEnabled: Boolean,
+    turboEnabled: Boolean,
+    micMuted: Boolean,
+    onWiiShake: () -> Unit,
+    onZeroGyro: () -> Unit,
+    onToggleTurbo: () -> Unit,
+    onToggleMicMute: () -> Unit,
+    onCaptureOrTv: () -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when (profile) {
+            ControllerProfile.WII -> {
+                SpecialPill("SHAKE", Color(0xFF38BDF8), active = true, onClick = onWiiShake)
+                if (isGyroEnabled) SpecialPill("ZERO GYRO", accent, active = false, onClick = onZeroGyro)
+            }
+            ControllerProfile.WII_U -> {
+                SpecialPill("TV / VIEW", accent, active = false, onClick = onCaptureOrTv)
+                if (isGyroEnabled) SpecialPill("ZERO GYRO", accent, active = false, onClick = onZeroGyro)
+            }
+            ControllerProfile.SWITCH -> {
+                SpecialPill("CAPTURE", accent, active = false, onClick = onCaptureOrTv)
+                if (isGyroEnabled) SpecialPill("ZERO GYRO", accent, active = false, onClick = onZeroGyro)
+            }
+            ControllerProfile.SNES -> {
+                SpecialPill(
+                    label = if (turboEnabled) "TURBO ON" else "TURBO",
+                    accent = Color(0xFFFACC15),
+                    active = turboEnabled,
+                    onClick = onToggleTurbo
+                )
+            }
+            ControllerProfile.PLAYSTATION -> {
+                SpecialPill(
+                    label = if (micMuted) "MIC MUTED" else "MIC LIVE",
+                    accent = if (micMuted) Color(0xFFFF9800) else accent,
+                    active = micMuted,
+                    onClick = onToggleMicMute
+                )
+                if (isGyroEnabled) SpecialPill("ZERO GYRO", accent, active = false, onClick = onZeroGyro)
+            }
+            ControllerProfile.XBOX -> {
+                SpecialPill("SHARE", accent, active = false, onClick = onCaptureOrTv)
+            }
+            ControllerProfile.NINTENDO_3DS -> {
+                if (isGyroEnabled) SpecialPill("ZERO GYRO", accent, active = false, onClick = onZeroGyro)
+            }
+            else -> {
+                if (isGyroEnabled) SpecialPill("ZERO GYRO", accent, active = false, onClick = onZeroGyro)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpecialPill(
+    label: String,
+    accent: Color,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (active) accent.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.06f))
+            .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.7.sp
         )
     }
 }

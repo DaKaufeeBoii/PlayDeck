@@ -32,6 +32,20 @@ class MotionSensorManager(context: Context) : SensorEventListener {
 
     var sensitivity: Float = 1.0f
 
+    private var rawGyroX = 0f
+    private var rawGyroY = 0f
+    private var rawGyroZ = 0f
+    private var biasGyroX = 0f
+    private var biasGyroY = 0f
+    private var biasGyroZ = 0f
+
+    fun zeroCalibration() {
+        biasGyroX = rawGyroX
+        biasGyroY = rawGyroY
+        biasGyroZ = rawGyroZ
+        _motionData.value = _motionData.value.copy(gyroX = 0f, gyroY = 0f, gyroZ = 0f)
+    }
+
     fun start() {
         if (isEnabled || sensorManager == null) return
         gyroSensor?.let {
@@ -56,10 +70,13 @@ class MotionSensorManager(context: Context) : SensorEventListener {
 
         when (event.sensor.type) {
             Sensor.TYPE_GYROSCOPE -> {
+                rawGyroX = event.values[0]
+                rawGyroY = event.values[1]
+                rawGyroZ = event.values[2]
                 _motionData.value = current.copy(
-                    gyroX = event.values[0] * sensitivity,
-                    gyroY = event.values[1] * sensitivity,
-                    gyroZ = event.values[2] * sensitivity
+                    gyroX = (rawGyroX - biasGyroX) * sensitivity,
+                    gyroY = (rawGyroY - biasGyroY) * sensitivity,
+                    gyroZ = (rawGyroZ - biasGyroZ) * sensitivity
                 )
             }
             Sensor.TYPE_ACCELEROMETER -> {

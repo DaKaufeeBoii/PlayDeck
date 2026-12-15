@@ -22,28 +22,39 @@ data class UpdateInfo(
 )
 
 object AppUpdater {
-    private const val RELEASES_API = "https://api.github.com/repos/DaKaufeeBoii/mobile-controller/releases/latest"
+    private val RELEASES_URLS = listOf(
+        "https://api.github.com/repos/DaKaufeeBoii/PlayDeck/releases/latest",
+        "https://api.github.com/repos/DaKaufeeBoii/mobile-controller/releases/latest"
+    )
     private const val PREFS_NAME = "playdeck_updater"
     private const val KEY_DISMISSED_STAMP = "dismissed_stamp"
 
     suspend fun checkForUpdate(context: Context, force: Boolean = false): UpdateInfo? = withContext(Dispatchers.IO) {
-        try {
-            val url = URL(RELEASES_API)
+        for (endpoint in RELEASES_URLS) {
+            val result = fetchFromEndpoint(context, endpoint, force)
+            if (result != null) return@withContext result
+        }
+        null
+    }
+
+    private fun fetchFromEndpoint(context: Context, endpoint: String, force: Boolean): UpdateInfo? {
+        return try {
+            val url = URL(endpoint)
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8000
                 readTimeout = 8000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "PlayDeck-Controller/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "PlayDeck/${BuildConfig.VERSION_NAME}")
             }
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
 
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
             val tag = json.optString("tag_name", "latest")
             val title = json.optString("name", tag).ifBlank { tag }
             val notes = json.optString("body", "").trim()
-            val assets = json.optJSONArray("assets") ?: return@withContext null
+            val assets = json.optJSONArray("assets") ?: return null
 
             var apkUrl = ""
             var assetUpdatedAt = json.optString("published_at", "")
@@ -59,19 +70,16 @@ object AppUpdater {
                     if (name.equals("PlayDeck-Controller.apk", ignoreCase = true)) break
                 }
             }
-            if (apkUrl.isBlank()) return@withContext null
+            if (apkUrl.isBlank()) return null
 
             val stamp = "$tag|$assetUpdatedAt"
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (!force && prefs.getString(KEY_DISMISSED_STAMP, null) == stamp) {
-                return@withContext null
+                return null
             }
 
-            // If tag is a semantic version (e.g. v1.2.0), compare with BuildConfig.VERSION_NAME
-            val cleanTag = tag.removePrefix("v").trim()
-            val currentVer = BuildConfig.VERSION_NAME.removePrefix("v").trim()
-            if (tag != "latest" && cleanTag == currentVer && !force) {
-                return@withContext null
+            if (tag != "latest" && !isNewerVersion(tag, BuildConfig.VERSION_NAME) && !force) {
+                return null
             }
 
             UpdateInfo(
@@ -85,6 +93,20 @@ object AppUpdater {
         } catch (_: Exception) {
             null
         }
+    }
+
+    internal fun isNewerVersion(remoteTag: String, localVersion: String): Boolean {
+        val remoteParts = remoteTag.removePrefix("v").trim().split(".").mapNotNull { it.toIntOrNull() }
+        val localParts = localVersion.removePrefix("v").trim().split(".").mapNotNull { it.toIntOrNull() }
+        if (remoteParts.isEmpty() || localParts.isEmpty()) return remoteTag.removePrefix("v") != localVersion.removePrefix("v")
+        val maxLen = maxOf(remoteParts.size, localParts.size)
+        for (i in 0 until maxLen) {
+            val r = remoteParts.getOrElse(i) { 0 }
+            val l = localParts.getOrElse(i) { 0 }
+            if (r > l) return true
+            if (r < l) return false
+        }
+        return false
     }
 
     fun markDismissed(context: Context, stamp: String) {

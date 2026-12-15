@@ -5,7 +5,9 @@ import com.example.universalcontroller.model.ControllerButtons
 import com.example.universalcontroller.model.ControllerProfile
 import com.example.universalcontroller.model.ControllerState
 import com.example.universalcontroller.protocol.UdpPacketEncoder
+import com.example.universalcontroller.update.AppUpdater
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -147,5 +149,13 @@ class ControllerTest {
             assertEquals(UdpPacketEncoder.PACKET_SIZE, packet.size)
             assertEquals(profile.id.toByte(), packet[5])
         }
+    }
+
+    @Test
+    fun testSemverComparisonForUpdater() {
+        assertTrue(AppUpdater.isNewerVersion("v1.2.0", "1.1.0"))
+        assertTrue(AppUpdater.isNewerVersion("1.1.1", "1.1.0"))
+        assertFalse(AppUpdater.isNewerVersion("v1.1.0", "1.1.0"))
+        assertFalse(AppUpdater.isNewerVersion("v1.0.0", "1.1.0"))
     }
 }

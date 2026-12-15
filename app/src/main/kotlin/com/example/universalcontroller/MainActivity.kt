@@ -31,7 +31,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.universalcontroller.ui.screens.ConsoleBootScreen
 import com.example.universalcontroller.ui.screens.ConsoleHubScreen
 import com.example.universalcontroller.ui.screens.ControllerSurfaceScreen
+import com.example.universalcontroller.ui.screens.HelpCenterDialog
 import com.example.universalcontroller.ui.screens.SettingsDialog
+import com.example.universalcontroller.ui.screens.ThemeStudioDialog
 import com.example.universalcontroller.ui.theme.UniversalControllerTheme
 import com.example.universalcontroller.viewmodel.AppDestination
 import com.example.universalcontroller.viewmodel.ControllerViewModel
@@ -64,7 +66,11 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val viewModel: ControllerViewModel = viewModel()
                     val destination by viewModel.destination.collectAsState()
+                    val activeProfile by viewModel.activeProfile.collectAsState()
+
                     var showSettingsDialog by remember { mutableStateOf(false) }
+                    var showThemeDialog by remember { mutableStateOf(false) }
+                    var showHelpDialog by remember { mutableStateOf(false) }
 
                     BackHandler(enabled = destination != AppDestination.ConsoleHub) {
                         viewModel.returnToConsoleHub()
@@ -81,7 +87,9 @@ class MainActivity : ComponentActivity() {
                             AppDestination.ConsoleHub -> {
                                 ConsoleHubScreen(
                                     viewModel = viewModel,
-                                    onOpenSettings = { showSettingsDialog = true }
+                                    onOpenSettings = { showSettingsDialog = true },
+                                    onOpenThemes = { showThemeDialog = true },
+                                    onOpenHelp = { showHelpDialog = true }
                                 )
                             }
                             is AppDestination.Launching -> {
@@ -93,7 +101,9 @@ class MainActivity : ComponentActivity() {
                             AppDestination.ControllerSurface -> {
                                 ControllerSurfaceScreen(
                                     viewModel = viewModel,
-                                    onOpenSettings = { showSettingsDialog = true }
+                                    onOpenSettings = { showSettingsDialog = true },
+                                    onOpenThemes = { showThemeDialog = true },
+                                    onOpenHelp = { showHelpDialog = true }
                                 )
                             }
                         }
@@ -103,6 +113,20 @@ class MainActivity : ComponentActivity() {
                         SettingsDialog(
                             viewModel = viewModel,
                             onDismiss = { showSettingsDialog = false }
+                        )
+                    }
+
+                    if (showThemeDialog) {
+                        ThemeStudioDialog(
+                            viewModel = viewModel,
+                            onDismiss = { showThemeDialog = false }
+                        )
+                    }
+
+                    if (showHelpDialog) {
+                        HelpCenterDialog(
+                            accentColor = activeProfile.accentColor,
+                            onDismiss = { showHelpDialog = false }
                         )
                     }
                 }

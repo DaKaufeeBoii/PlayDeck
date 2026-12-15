@@ -27,7 +27,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
@@ -61,6 +63,8 @@ fun ConsoleGuideDrawer(
     onDismiss: () -> Unit,
     onReturnToHub: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenThemes: () -> Unit,
+    onOpenHelp: () -> Unit,
     onToggleGyro: () -> Unit,
     onToggleTouchpad: () -> Unit,
     onToggleHaptics: () -> Unit,
@@ -173,6 +177,36 @@ fun ConsoleGuideDrawer(
                         onClick = {
                             onDismiss()
                             onOpenSettings()
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GuideActionTile(
+                        icon = Icons.Rounded.Palette,
+                        label = "Themes & Art",
+                        accentColor = activeProfile.accentColor,
+                        highlighted = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onDismiss()
+                            onOpenThemes()
+                        }
+                    )
+                    GuideActionTile(
+                        icon = Icons.Rounded.HelpOutline,
+                        label = "Help Guide",
+                        accentColor = Color(0xFF38BDF8),
+                        highlighted = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onDismiss()
+                            onOpenHelp()
                         }
                     )
                 }

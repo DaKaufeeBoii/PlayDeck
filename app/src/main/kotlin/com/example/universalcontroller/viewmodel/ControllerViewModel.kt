@@ -1,11 +1,15 @@
 package com.example.universalcontroller.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.universalcontroller.model.ArtworkPreset
 import com.example.universalcontroller.model.ControllerButtons
 import com.example.universalcontroller.model.ControllerProfile
 import com.example.universalcontroller.model.ControllerState
+import com.example.universalcontroller.model.ControllerThemeConfig
+import com.example.universalcontroller.model.ThemePreferences
 import com.example.universalcontroller.sensor.HapticsManager
 import com.example.universalcontroller.sensor.MotionSensorManager
 import com.example.universalcontroller.transport.BluetoothHidTransport
@@ -89,6 +93,18 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _isCheckingUpdate = MutableStateFlow(false)
     val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _themeConfig = MutableStateFlow(ThemePreferences.load(application))
+    val themeConfig: StateFlow<ControllerThemeConfig> = _themeConfig.asStateFlow()
+
+    private val _turboEnabled = MutableStateFlow(false)
+    val turboEnabled: StateFlow<Boolean> = _turboEnabled.asStateFlow()
+
+    private val _micMuted = MutableStateFlow(false)
+    val micMuted: StateFlow<Boolean> = _micMuted.asStateFlow()
+
+    @Volatile
+    private var wiiShakeUntilMs: Long = 0L
 
     var hostIp: String
         get() = udpTransport.hostIp
@@ -278,6 +294,45 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         haptics.performButtonClick()
     }
 
+    fun updateThemeConfig(config: ControllerThemeConfig) {
+        _themeConfig.value = config
+        ThemePreferences.save(getApplication(), config)
+    }
+
+    fun importCustomWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            val savedPath = ThemePreferences.importGalleryImage(getApplication(), uri)
+            if (savedPath != null) {
+                updateThemeConfig(
+                    _themeConfig.value.copy(
+                        preset = ArtworkPreset.CUSTOM_GALLERY,
+                        customImagePath = savedPath
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleTurbo() {
+        _turboEnabled.value = !_turboEnabled.value
+        haptics.performButtonClick()
+    }
+
+    fun toggleMicMute() {
+        _micMuted.value = !_micMuted.value
+        haptics.performButtonClick()
+    }
+
+    fun zeroGyro() {
+        motionSensor.zeroCalibration()
+        haptics.performHeavyDetent()
+    }
+
+    fun triggerWiiShake() {
+        wiiShakeUntilMs = System.currentTimeMillis() + 200L
+        haptics.performHeavyDetent()
+    }
+
     fun releaseAllInputs() {
         activeCButtons.clear()
         _controllerState.value = ControllerState()
@@ -292,13 +347,25 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
                 if (_isConnected.value) {
                     val motion = motionSensor.motionData.value
                     sequenceCounter++
-                    val snapshot = _controllerState.value.copy(
+                    val now = System.currentTimeMillis()
+                    var baseState = _controllerState.value
+
+                    // SNES / Retro Turbo Rapid-Fire (~15Hz pulsing on held face buttons)
+                    if (_turboEnabled.value && ((now / 33L) % 2L == 1L)) {
+                        val faceMask = ControllerButtons.BTN_A or ControllerButtons.BTN_B or
+                            ControllerButtons.BTN_X or ControllerButtons.BTN_Y
+                        baseState = baseState.copy(buttons = baseState.buttons and faceMask.inv())
+                    }
+
+                    // Wii Remote virtual Shake impulse (for Mario Galaxy spin / NSMBW roll)
+                    val shakeActive = now < wiiShakeUntilMs
+                    val snapshot = baseState.copy(
                         gyroX = motion.gyroX,
                         gyroY = motion.gyroY,
                         gyroZ = motion.gyroZ,
-                        accelX = motion.accelX,
-                        accelY = motion.accelY,
-                        accelZ = motion.accelZ,
+                        accelX = if (shakeActive) 24.5f else motion.accelX,
+                        accelY = if (shakeActive) -18.0f else motion.accelY,
+                        accelZ = if (shakeActive) 19.6f else motion.accelZ,
                         sequenceNumber = sequenceCounter
                     )
                     currentTransport.sendState(snapshot, _activeProfile.value)
