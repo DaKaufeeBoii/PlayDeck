@@ -84,24 +84,25 @@ fun Dpad(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     updateDirection(down.position, center, maxDist)
-                    val pointerId = down.id
-
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!change.pressed) {
+                    try {
+                        val pointerId = down.id
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
                             change.consume()
-                            break
+                            updateDirection(change.position, center, maxDist)
                         }
-                        change.consume()
-                        updateDirection(change.position, center, maxDist)
+                    } finally {
+                        upActive = false
+                        downActive = false
+                        leftActive = false
+                        rightActive = false
+                        onDirectionChange(false, false, false, false)
                     }
-
-                    upActive = false
-                    downActive = false
-                    leftActive = false
-                    rightActive = false
-                    onDirectionChange(false, false, false, false)
                 }
             },
         contentAlignment = Alignment.Center

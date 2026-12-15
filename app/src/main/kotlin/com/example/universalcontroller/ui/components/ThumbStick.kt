@@ -42,9 +42,6 @@ fun ThumbStick(
     size: Dp = 126.dp,
     label: String = "L",
     accentColor: Color = Color(0xFF107C10),
-    capColor: Color? = null,
-    isOctagonalGate: Boolean = false,
-    isCirclePad: Boolean = false,
     deadzone: Float = 0.06f,
     onValueChange: (x: Float, y: Float) -> Unit,
     onClick: () -> Unit = {}
@@ -86,27 +83,29 @@ fun ThumbStick(
                     isActive = true
                     emitFromPos(down.position)
 
-                    val now = System.currentTimeMillis()
-                    if (now - lastTapUpMs < 260L) {
-                        onClick()
-                    }
-
-                    val pointerId = down.id
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
+                    try {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapUpMs < 260L) {
+                            onClick()
                         }
-                        change.consume()
-                        emitFromPos(change.position)
-                    }
 
-                    lastTapUpMs = System.currentTimeMillis()
-                    isActive = false
-                    thumbOffset = Offset.Zero
-                    onValueChange(0f, 0f)
+                        val pointerId = down.id
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            change.consume()
+                            emitFromPos(change.position)
+                        }
+                    } finally {
+                        lastTapUpMs = System.currentTimeMillis()
+                        isActive = false
+                        thumbOffset = Offset.Zero
+                        onValueChange(0f, 0f)
+                    }
                 }
             },
         contentAlignment = Alignment.Center
@@ -135,22 +134,13 @@ fun ThumbStick(
                 style = Stroke(width = if (isActive) 2.6.dp.toPx() else 1.5.dp.toPx())
             )
 
-            if (isOctagonalGate) {
-                drawOctagonRing(
-                    center = center,
-                    radius = radius * 0.84f,
-                    color = if (isActive) accentColor.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.28f),
-                    strokeWidthPx = 2.dp.toPx()
-                )
-            } else {
-                // Subtle inner concentric precision guide
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.08f),
-                    radius = radius * 0.65f,
-                    center = center,
-                    style = Stroke(width = 1.dp.toPx())
-                )
-            }
+            // Subtle inner concentric precision guide
+            drawCircle(
+                color = Color.White.copy(alpha = 0.08f),
+                radius = radius * 0.65f,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
 
             // Cardinal tick marks
             val tickLen = 7.dp.toPx()
@@ -163,15 +153,9 @@ fun ThumbStick(
         }
 
         // Tactile Stick Cap
-        val capSize = if (isCirclePad) size * 0.54f else size * 0.46f
-        val primaryCap = capColor ?: if (isCirclePad) Color(0xFFCBD5E1) else Color(0xFF333B4A)
-        val innerCap = if (capColor != null) {
-            capColor.copy(alpha = 0.72f)
-        } else if (isCirclePad) {
-            Color(0xFF94A3B8)
-        } else {
-            Color(0xFF171B24)
-        }
+        val capSize = size * 0.46f
+        val primaryCap = Color(0xFF333B4A)
+        val innerCap = Color(0xFF171B24)
 
         Box(
             modifier = Modifier
@@ -206,7 +190,7 @@ fun ThumbStick(
             ) {
                 Text(
                     text = label,
-                    color = if (isCirclePad || capColor != null) Color(0xFF0F172A) else Color.White.copy(alpha = 0.88f),
+                    color = Color.White.copy(alpha = 0.88f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold
                 )

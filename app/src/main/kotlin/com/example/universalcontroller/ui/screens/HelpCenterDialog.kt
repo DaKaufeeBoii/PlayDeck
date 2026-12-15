@@ -44,8 +44,7 @@ import androidx.compose.ui.window.DialogProperties
 
 private enum class HelpTab(val title: String) {
     CONNECT("How to Connect"),
-    NINTENDO("Wii U & Nintendo"),
-    REAL_CONSOLES("Real Consoles FAQ")
+    COMPATIBILITY("Device Compatibility")
 }
 
 @Composable
@@ -186,55 +185,26 @@ fun HelpCenterDialog(
                         }
                     }
 
-                    HelpTab.NINTENDO -> {
+                    HelpTab.COMPATIBILITY -> {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             HelpStepCard(
                                 icon = Icons.Rounded.CheckCircle,
-                                accent = Color(0xFF009AC7),
-                                title = "Nintendo Wii U (Cemu) — Full Gyro + Center Touch LCD",
-                                steps = listOf(
-                                    "Run companion_server.py --mode xbox (it automatically starts a Cemuhook DSU Server on 127.0.0.1:26760).",
-                                    "In Cemu -> Options -> Input settings -> Controller 1: Emulate 'Wii U GamePad' with XInput.",
-                                    "Open Options -> GamePad motion source -> select DSU1 (127.0.0.1:26760) for BOTW gyro shrines & Splatoon!",
-                                    "Use PlayDeck's center Wii U LCD pad to tap/drag the GamePad touch screen."
-                                ),
-                                codeSnippet = "DSU Motion Server: 127.0.0.1:26760 (Auto-started)"
-                            )
-                            HelpStepCard(
-                                icon = Icons.Rounded.CheckCircle,
-                                accent = Color(0xFF7CE8FF),
-                                title = "Wii / GameCube (Dolphin) & N64 / SNES / 3DS",
-                                steps = listOf(
-                                    "Dolphin (Wii + Nunchuk): Enable Alternate Input Sources -> DSU Client (127.0.0.1:26760) for IR & MotionPlus. Tap SHAKE button for spin tricks!",
-                                    "GameCube (Dolphin): Uses Octagonal Gate stick, Yellow C-Stick, analog L/R triggers, and Z bumper.",
-                                    "SNES: Enable the TURBO toggle on the bridge for classic 16-bit rapid-fire!"
-                                ),
-                                codeSnippet = null
-                            )
-                        }
-                    }
-
-                    HelpTab.REAL_CONSOLES -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            HelpStepCard(
-                                icon = Icons.Rounded.Info,
                                 accent = Color(0xFF22C55E),
                                 title = "Works Out-of-the-Box On:",
                                 steps = listOf(
-                                    "Windows, macOS, Linux PCs & Handhelds (Steam Deck, ROG Ally, Legion Go) via Bluetooth HID, Wi-Fi UDP, or USB.",
-                                    "Android TV, Nvidia Shield TV, Google TV & Android handhelds (Retroid, Odin) via direct Bluetooth HID.",
-                                    "PS Remote Play & Xbox Cloud / Remote Play running on PC or Android."
+                                    "Windows, macOS, Linux PCs & Handhelds (Steam Deck, ROG Ally, Legion Go) via Bluetooth HID (Gamepad or Universal Keyboard Mode).",
+                                    "Android TV, Google TV, Nvidia Shield & Android/iPadOS devices via direct Bluetooth HID.",
+                                    "Steam Input (enable 'Steam Input for Generic Controllers' to map DirectInput to Xbox/XInput in any Steam game)."
                                 ),
                                 codeSnippet = null
                             )
                             HelpStepCard(
                                 icon = Icons.Rounded.Info,
                                 accent = Color(0xFFF59E0B),
-                                title = "Stock Unmodded Consoles (Switch, Wii U, PS5, Xbox):",
+                                title = "Important Notes:",
                                 steps = listOf(
-                                    "Stock Nintendo Switch & Wii U: Do NOT accept generic Android Bluetooth HID directly—Switch verifies Joy-Con/Pro SPI flash replies and Wii U uses a proprietary 5GHz Wi-Fi Direct chip for the GamePad.",
-                                    "Modded Consoles: A homebrewed Switch running Mission Control or a modded Wii U running Bloopair / HID-to-VPAD CAN pair generic/HID gamepads.",
-                                    "Stock PS5 & Xbox Series X|S: Require hardware security auth chips unless bridged through Remote Play or a physical USB adapter (e.g. GIMX / Titan Two)."
+                                    "Stock consoles (Switch, PS5, Xbox) require proprietary hardware authentication and do not accept generic Android Bluetooth HID directly.",
+                                    "If you switch between Gamepad Mode and Universal Keyboard Mode in Bluetooth Settings, Remove Device on your laptop and re-pair if keys/buttons aren't updating."
                                 ),
                                 codeSnippet = null
                             )

@@ -61,9 +61,20 @@ class BluetoothHidTransport(
     private val _keyboardMode = MutableStateFlow(false)
     val keyboardMode: StateFlow<Boolean> = _keyboardMode.asStateFlow()
 
+    @SuppressLint("MissingPermission")
     fun setKeyboardMode(enabled: Boolean) {
+        if (_keyboardMode.value == enabled) return
         _keyboardMode.value = enabled
         lastReportSent = null
+        val hid = bluetoothHidDevice
+        if (hid != null && isAppRegistered) {
+            try {
+                hid.unregisterApp()
+            } catch (_: Exception) {}
+            isAppRegistered = false
+            _isSdpRegistered.value = false
+            registerHidApp()
+        }
     }
 
     private var bluetoothHidDevice: BluetoothHidDevice? = null
@@ -207,9 +218,15 @@ class BluetoothHidTransport(
                         onDeviceConnectedCallback?.invoke(addr)
                     }
                     // Send initial state immediately so host has initial report
-                    val initialReport = HidReportEncoder.encodeUniversalReport(latestState, latestProfile)
+                    val useKb = _keyboardMode.value
+                    val rptId = if (useKb) HidReportEncoder.REPORT_ID_KEYBOARD else HidReportEncoder.REPORT_ID_GAMEPAD
+                    val initialReport = if (useKb) {
+                        HidReportEncoder.encodeKeyboardReport(latestState)
+                    } else {
+                        HidReportEncoder.encodeUniversalReport(latestState, latestProfile)
+                    }
                     try {
-                        bluetoothHidDevice?.sendReport(device, HidReportEncoder.REPORT_ID_GAMEPAD, initialReport)
+                        bluetoothHidDevice?.sendReport(device, rptId, initialReport)
                     } catch (_: Exception) {}
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
@@ -259,8 +276,6 @@ class BluetoothHidTransport(
         @SuppressLint("MissingPermission")
         override fun onSetProtocol(device: BluetoothDevice?, protocol: Byte) {
             Log.d(TAG, "onSetProtocol: protocol=$protocol")
-            if (device == null) return
-            bluetoothHidDevice?.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS)
         }
 
         override fun onInterruptData(device: BluetoothDevice?, reportId: Byte, data: ByteArray?) {
@@ -389,7 +404,7 @@ class BluetoothHidTransport(
         }
 
         try {
-            a!!.getProfileProxy(context, serviceListener, BluetoothProfile.HID_DEVICE)
+            a.getProfileProxy(context, serviceListener, BluetoothProfile.HID_DEVICE)
         } catch (e: SecurityException) {
             _hasBluetoothPermission.value = false
             _statusMessage.value = "Bluetooth permission missing. Please grant Bluetooth permissions."
@@ -403,18 +418,18 @@ class BluetoothHidTransport(
         val hid = bluetoothHidDevice ?: return
         if (isAppRegistered) return
 
-        // SUBCLASS2_GAMEPAD (0x08) informs host that this device is a physical Gamepad
+        val useKb = _keyboardMode.value
         val sdpSettings = BluetoothHidDeviceAppSdpSettings(
-            "Universal Controller",
-            "Android Bluetooth Gamepad",
-            "Google",
-            BluetoothHidDevice.SUBCLASS2_GAMEPAD,
-            HidDescriptors.UNIVERSAL_GAMEPAD_DESCRIPTOR
+            if (useKb) "PlayDeck Keyboard" else "PlayDeck Gamepad",
+            if (useKb) "Android Bluetooth Keyboard" else "Android Bluetooth Gamepad",
+            "PlayDeck",
+            if (useKb) BluetoothHidDevice.SUBCLASS1_KEYBOARD else BluetoothHidDevice.SUBCLASS2_GAMEPAD,
+            if (useKb) HidDescriptors.UNIVERSAL_KEYBOARD_DESCRIPTOR else HidDescriptors.UNIVERSAL_GAMEPAD_DESCRIPTOR
         )
 
         try {
             val result = hid.registerApp(sdpSettings, null, null, executor, hidCallback)
-            Log.d(TAG, "registerApp call returned: $result")
+            Log.d(TAG, "registerApp(kb=$useKb) returned: $result")
         } catch (e: SecurityException) {
             _statusMessage.value = "Bluetooth permission missing."
         } catch (e: Exception) {
@@ -468,17 +483,18 @@ class BluetoothHidTransport(
             HidReportEncoder.encodeUniversalReport(state, profile)
         }
 
-        // Prevent Bluetooth L2CAP queue saturation:
-        // 1. If state hasn't changed, send keepalive at ~20Hz (every 50ms)
-        // 2. If state changed, enforce minimum interval of 10ms (~100Hz) to match Bluetooth physical slot bandwidth
-        val isSameAsLast = lastReportSent != null && report.contentEquals(lastReportSent)
+        // Always send button/hat changes immediately; only rate-limit identical keepalives or rapid analog stick drags.
+        val prev = lastReportSent
+        val isSameAsLast = prev != null && report.contentEquals(prev)
         val timeSinceLast = now - lastSendTimeMs
 
         if (isSameAsLast && timeSinceLast < 50L) {
             return
         }
 
-        if (timeSinceLast < 10L) {
+        val digitalChanged = prev == null || useKeyboard ||
+            prev[0] != report[0] || prev[1] != report[1] || prev[2] != report[2]
+        if (!digitalChanged && timeSinceLast < 8L) {
             return
         }
 

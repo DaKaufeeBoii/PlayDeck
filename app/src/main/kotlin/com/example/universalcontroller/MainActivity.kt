@@ -29,12 +29,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.universalcontroller.ui.screens.ConsoleBootScreen
 import com.example.universalcontroller.ui.screens.ConsoleHubScreen
 import com.example.universalcontroller.ui.screens.ControllerSurfaceScreen
 import com.example.universalcontroller.ui.screens.HelpCenterDialog
 import com.example.universalcontroller.ui.screens.SettingsDialog
-import com.example.universalcontroller.ui.screens.ThemeStudioDialog
 import com.example.universalcontroller.ui.theme.UniversalControllerTheme
 import com.example.universalcontroller.viewmodel.AppDestination
 import com.example.universalcontroller.viewmodel.ControllerViewModel
@@ -72,7 +70,6 @@ class MainActivity : ComponentActivity() {
                     val activeProfile by viewModel.activeProfile.collectAsState()
 
                     var showSettingsDialog by remember { mutableStateOf(false) }
-                    var showThemeDialog by remember { mutableStateOf(false) }
                     var showHelpDialog by remember { mutableStateOf(false) }
 
                     BackHandler(enabled = destination != AppDestination.ConsoleHub) {
@@ -91,22 +88,13 @@ class MainActivity : ComponentActivity() {
                                 ConsoleHubScreen(
                                     viewModel = viewModel,
                                     onOpenSettings = { showSettingsDialog = true },
-                                    onOpenThemes = { showThemeDialog = true },
                                     onOpenHelp = { showHelpDialog = true }
-                                )
-                            }
-                            is AppDestination.Launching -> {
-                                ConsoleBootScreen(
-                                    profile = target.profile,
-                                    onSkip = { viewModel.skipBootTransition() }
                                 )
                             }
                             AppDestination.ControllerSurface -> {
                                 ControllerSurfaceScreen(
                                     viewModel = viewModel,
-                                    onOpenSettings = { showSettingsDialog = true },
-                                    onOpenThemes = { showThemeDialog = true },
-                                    onOpenHelp = { showHelpDialog = true }
+                                    onOpenSettings = { showSettingsDialog = true }
                                 )
                             }
                         }
@@ -117,13 +105,6 @@ class MainActivity : ComponentActivity() {
                             viewModel = viewModel,
                             onRequestBluetoothPermission = { checkPermissions() },
                             onDismiss = { showSettingsDialog = false }
-                        )
-                    }
-
-                    if (showThemeDialog) {
-                        ThemeStudioDialog(
-                            viewModel = viewModel,
-                            onDismiss = { showThemeDialog = false }
                         )
                     }
 

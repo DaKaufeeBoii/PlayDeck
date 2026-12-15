@@ -90,17 +90,20 @@ fun ShoulderCluster(
                             down.consume()
                             bumperPressed = true
                             onBumperPress(true)
-                            val id = down.id
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val ch = event.changes.firstOrNull { it.id == id } ?: break
-                                if (!ch.pressed) {
-                                    ch.consume()
-                                    break
+                            try {
+                                val id = down.id
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val ch = event.changes.firstOrNull { it.id == id } ?: break
+                                    if (!ch.pressed) {
+                                        ch.consume()
+                                        break
+                                    }
                                 }
+                            } finally {
+                                bumperPressed = false
+                                onBumperPress(false)
                             }
-                            bumperPressed = false
-                            onBumperPress(false)
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -138,32 +141,34 @@ fun ShoulderCluster(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
-                            // Tap gives instant full pull; dragging vertically modulates analog depth
+                            // Tap gives instant full pull; dragging vertically >16px modulates analog depth
                             val startY = down.position.y
                             var dragged = false
                             triggerValue = 1f
                             onTriggerChange(1f)
-                            val id = down.id
-
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val ch = event.changes.firstOrNull { it.id == id } ?: break
-                                if (!ch.pressed) {
-                                    ch.consume()
-                                    break
+                            try {
+                                val id = down.id
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val ch = event.changes.firstOrNull { it.id == id } ?: break
+                                    if (!ch.pressed) {
+                                        ch.consume()
+                                        break
+                                    }
+                                    if (kotlin.math.abs(ch.position.y - startY) > 16f) {
+                                        dragged = true
+                                    }
+                                    if (dragged) {
+                                        ch.consume()
+                                        val v = (ch.position.y / this.size.height.toFloat()).coerceIn(0.15f, 1f)
+                                        triggerValue = v
+                                        onTriggerChange(v)
+                                    }
                                 }
-                                if (kotlin.math.abs(ch.position.y - startY) > 6f) {
-                                    dragged = true
-                                }
-                                if (dragged) {
-                                    ch.consume()
-                                    val v = (ch.position.y / this.size.height.toFloat()).coerceIn(0.15f, 1f)
-                                    triggerValue = v
-                                    onTriggerChange(v)
-                                }
+                            } finally {
+                                triggerValue = 0f
+                                onTriggerChange(0f)
                             }
-                            triggerValue = 0f
-                            onTriggerChange(0f)
                         }
                     }
             ) {

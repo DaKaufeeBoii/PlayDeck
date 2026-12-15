@@ -46,25 +46,17 @@ fun TouchpadSurface(
     accentColor: Color = profile.accentColor,
     width: Dp = 196.dp,
     height: Dp = 112.dp,
-    onTouchpadChange: (x: Float, y: Float, active: Boolean, clicked: Boolean) -> Unit,
-    onPointerVector: (x: Float, y: Float) -> Unit = { _, _ -> }
+    onTouchpadChange: (x: Float, y: Float, active: Boolean, clicked: Boolean) -> Unit
 ) {
     var touchPos by remember { mutableStateOf<Offset?>(null) }
     var lastTapMs by remember { mutableStateOf(0L) }
 
     val surfaceTitle = when (profile) {
-        ControllerProfile.WII_U -> "WII U GAMEPAD LCD"
-        ControllerProfile.WII -> "WII IR POINTER PAD"
-        ControllerProfile.NINTENDO_3DS -> "3DS BOTTOM TOUCH LCD"
         ControllerProfile.PLAYSTATION -> "DUALSENSE TOUCHPAD"
         else -> "TOUCHPAD / TRACKPAD"
     }
 
-    val surfaceHint = when (profile) {
-        ControllerProfile.WII -> "Drag to aim IR cursor"
-        ControllerProfile.WII_U, ControllerProfile.NINTENDO_3DS -> "Tap / drag · Double-tap click"
-        else -> "Trackpad · Double-tap click"
-    }
+    val surfaceHint = "Trackpad · Double-tap click"
 
     val shape = RoundedCornerShape(16.dp)
 
@@ -101,29 +93,25 @@ fun TouchpadSurface(
                             pos.y.coerceIn(0f, this.size.height.toFloat())
                         )
                         onTouchpadChange(nx, ny, true, clicked)
-                        if (profile == ControllerProfile.WII) {
-                            onPointerVector(((nx - 0.5f) * 2f).coerceIn(-1f, 1f), ((0.5f - ny) * 2f).coerceIn(-1f, 1f))
-                        }
                     }
 
-                    update(down.position, isClick)
-                    val id = down.id
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val change = event.changes.firstOrNull { it.id == id } ?: break
-                        if (!change.pressed) {
+                    try {
+                        update(down.position, isClick)
+                        val id = down.id
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
                             change.consume()
-                            break
+                            update(change.position, isClick)
                         }
-                        change.consume()
-                        update(change.position, isClick)
-                    }
-
-                    lastTapMs = System.currentTimeMillis()
-                    touchPos = null
-                    onTouchpadChange(0f, 0f, false, false)
-                    if (profile == ControllerProfile.WII) {
-                        onPointerVector(0f, 0f)
+                    } finally {
+                        lastTapMs = System.currentTimeMillis()
+                        touchPos = null
+                        onTouchpadChange(0f, 0f, false, false)
                     }
                 }
             }

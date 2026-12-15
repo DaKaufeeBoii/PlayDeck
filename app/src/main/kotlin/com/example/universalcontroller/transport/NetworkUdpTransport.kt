@@ -43,21 +43,23 @@ class NetworkUdpTransport(
 
     override fun start() {
         stop()
-        try {
-            socket = DatagramSocket().apply {
-                soTimeout = 1000
-            }
-            targetAddress = InetAddress.getByName(hostIp)
-            _isConnected.value = true
-            _statusMessage.value = "Streaming UDP to $hostIp:$hostPort"
+        _statusMessage.value = "Connecting to $hostIp:$hostPort..."
+        receiveJob = scope.launch(Dispatchers.IO) {
+            try {
+                val addr = InetAddress.getByName(hostIp)
+                val sock = DatagramSocket().apply {
+                    soTimeout = 1000
+                }
+                targetAddress = addr
+                socket = sock
+                _isConnected.value = true
+                _statusMessage.value = "Streaming UDP to $hostIp:$hostPort"
 
-            // Start listening for rumble feedback and server acks
-            receiveJob = scope.launch(Dispatchers.IO) {
                 val buffer = ByteArray(256)
                 val packet = DatagramPacket(buffer, buffer.size)
                 while (isActive && socket != null) {
                     try {
-                        socket?.receive(packet)
+                        sock.receive(packet)
                         val data = packet.data.copyOf(packet.length)
                         val rumble = UdpPacketEncoder.decodeRumble(data)
                         if (rumble != null) {
@@ -67,10 +69,10 @@ class NetworkUdpTransport(
                         // Socket timeout or closed, continue loop
                     }
                 }
+            } catch (e: Exception) {
+                _isConnected.value = false
+                _statusMessage.value = "Failed to connect: ${e.message}"
             }
-        } catch (e: Exception) {
-            _isConnected.value = false
-            _statusMessage.value = "Failed to connect: ${e.message}"
         }
     }
 

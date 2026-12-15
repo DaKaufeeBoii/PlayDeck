@@ -34,10 +34,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
@@ -68,7 +67,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.universalcontroller.model.ConsoleCategory
 import com.example.universalcontroller.model.ControllerProfile
 import com.example.universalcontroller.transport.TransportMode
 import com.example.universalcontroller.ui.components.ConsoleCardBadge
@@ -84,7 +82,6 @@ import java.util.Locale
 fun ConsoleHubScreen(
     viewModel: ControllerViewModel,
     onOpenSettings: () -> Unit,
-    onOpenThemes: () -> Unit,
     onOpenHelp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -96,17 +93,7 @@ fun ConsoleHubScreen(
     val updateProgress by viewModel.updateDownloadProgress.collectAsState()
     var showUpdateDialog by remember { mutableStateOf(false) }
 
-    var selectedCategory by remember { mutableStateOf(ConsoleCategory.ALL) }
-    val filteredProfiles = remember(selectedCategory) {
-        ControllerProfile.entries.filter { selectedCategory in it.categories }
-    }
-
-    // Ensure focused profile stays inside current category filter
-    LaunchedEffect(selectedCategory) {
-        if (focusedProfile !in filteredProfiles && filteredProfiles.isNotEmpty()) {
-            viewModel.focusHubProfile(filteredProfiles.first())
-        }
-    }
+    val profiles = remember { ControllerProfile.entries }
 
     val primaryGlow by animateColorAsState(
         targetValue = focusedProfile.glowColor,
@@ -196,65 +183,29 @@ fun ConsoleHubScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left: Brand + Category Tabs
+                // Left: Brand Pill
                 Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(accentGlow)
-                        )
-                        Text(
-                            text = "PLAYDECK",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.4.sp
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.Black.copy(alpha = 0.28f))
-                            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        ConsoleCategory.entries.forEach { category ->
-                            val selected = selectedCategory == category
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (selected) Color.White.copy(alpha = 0.18f)
-                                        else Color.Transparent
-                                    )
-                                    .clickable { selectedCategory = category }
-                                    .padding(horizontal = 11.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = category.label,
-                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.58f),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(accentGlow)
+                    )
+                    Text(
+                        text = "PLAYDECK",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.4.sp
+                    )
                 }
 
                 // Right: Update Pill (when available) + Transport Status Pill + Settings + Live Clock
@@ -339,28 +290,11 @@ fun ConsoleHubScreen(
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.08f))
                             .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-                            .clickable { onOpenThemes() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = "Themes & Artwork",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
                             .clickable { onOpenHelp() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.HelpOutline,
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                             contentDescription = "Connection Help",
                             tint = Color.White,
                             modifier = Modifier.size(16.dp)
@@ -580,9 +514,9 @@ fun ConsoleHubScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items(filteredProfiles, key = { it.id }) { profile ->
+                items(profiles, key = { it.id }) { profile ->
                     val isSelected = profile == focusedProfile
-                    val idx = filteredProfiles.indexOf(profile)
+                    val idx = profiles.indexOf(profile)
                     ConsoleCarouselCard(
                         profile = profile,
                         isSelected = isSelected,

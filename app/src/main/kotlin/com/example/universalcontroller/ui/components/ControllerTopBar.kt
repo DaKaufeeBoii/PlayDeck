@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
@@ -64,7 +64,7 @@ fun ControllerTopBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Guide / Hub Menu button
+        // Back to Hub button
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
@@ -76,8 +76,8 @@ fun ControllerTopBar(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.Apps,
-                contentDescription = "Console Guide",
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back to Hub",
                 tint = activeProfile.accentColor,
                 modifier = Modifier.size(14.dp)
             )
@@ -201,32 +201,16 @@ fun SystemBridgeRow(
                 label = profile.buttonLabels.guide,
                 primaryColor = profile.primaryColor,
                 accentColor = profile.accentColor,
-                isN64Start = false,
                 mask = ControllerButtons.BTN_GUIDE,
                 onPress = onSystemButtonChange
             )
 
             SystemButton(
                 label = profile.buttonLabels.start,
-                accentColor = if (profile == ControllerProfile.N64) Color(0xFFE53935) else profile.accentColor,
-                isHighlighted = profile == ControllerProfile.N64,
+                accentColor = profile.accentColor,
                 mask = ControllerButtons.BTN_START,
                 onPress = onSystemButtonChange
             )
-        }
-
-        // Iconic Wii 4-LED Player Indicator Bar
-        if (profile == ControllerProfile.WII) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (i in 0..3) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 10.dp, height = 4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (i == 0) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.16f))
-                    )
-                }
-            }
         }
     }
 }
@@ -263,17 +247,20 @@ fun SystemButton(
                     down.consume()
                     pressed = true
                     onPress(mask, true)
-                    val id = down.id
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val ch = event.changes.firstOrNull { it.id == id } ?: break
-                        if (!ch.pressed) {
-                            ch.consume()
-                            break
+                    try {
+                        val id = down.id
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val ch = event.changes.firstOrNull { it.id == id } ?: break
+                            if (!ch.pressed) {
+                                ch.consume()
+                                break
+                            }
                         }
+                    } finally {
+                        pressed = false
+                        onPress(mask, false)
                     }
-                    pressed = false
-                    onPress(mask, false)
                 }
             }
             .padding(horizontal = 11.dp, vertical = 5.dp),
@@ -294,7 +281,6 @@ fun GuideButton(
     label: String,
     primaryColor: Color,
     accentColor: Color,
-    isN64Start: Boolean = false,
     mask: Int,
     onPress: (buttonMask: Int, pressed: Boolean) -> Unit
 ) {
@@ -326,17 +312,20 @@ fun GuideButton(
                     down.consume()
                     pressed = true
                     onPress(mask, true)
-                    val id = down.id
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val ch = event.changes.firstOrNull { it.id == id } ?: break
-                        if (!ch.pressed) {
-                            ch.consume()
-                            break
+                    try {
+                        val id = down.id
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val ch = event.changes.firstOrNull { it.id == id } ?: break
+                            if (!ch.pressed) {
+                                ch.consume()
+                                break
+                            }
                         }
+                    } finally {
+                        pressed = false
+                        onPress(mask, false)
                     }
-                    pressed = false
-                    onPress(mask, false)
                 }
             },
         contentAlignment = Alignment.Center

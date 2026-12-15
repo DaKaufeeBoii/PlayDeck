@@ -2,15 +2,11 @@ package com.example.universalcontroller.viewmodel
 
 import android.app.Application
 import android.content.Context
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.universalcontroller.model.ArtworkPreset
 import com.example.universalcontroller.model.ControllerButtons
 import com.example.universalcontroller.model.ControllerProfile
 import com.example.universalcontroller.model.ControllerState
-import com.example.universalcontroller.model.ControllerThemeConfig
-import com.example.universalcontroller.model.ThemePreferences
 import com.example.universalcontroller.sensor.HapticsManager
 import com.example.universalcontroller.sensor.MotionSensorManager
 import com.example.universalcontroller.transport.BluetoothHidTransport
@@ -27,17 +23,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.hypot
 
 sealed interface AppDestination {
     data object ConsoleHub : AppDestination
-    data class Launching(val profile: ControllerProfile) : AppDestination
     data object ControllerSurface : AppDestination
 }
-
-enum class CButtonDir { UP, DOWN, LEFT, RIGHT }
 
 class ControllerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -60,7 +53,7 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     private val _destination = MutableStateFlow<AppDestination>(AppDestination.ConsoleHub)
     val destination: StateFlow<AppDestination> = _destination.asStateFlow()
 
-    private val _hubFocusedProfile = MutableStateFlow(ControllerProfile.WII_U)
+    private val _hubFocusedProfile = MutableStateFlow(ControllerProfile.XBOX)
     val hubFocusedProfile: StateFlow<ControllerProfile> = _hubFocusedProfile.asStateFlow()
 
     private val initialTransportMode = run {
@@ -78,7 +71,7 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         TransportMode.BLUETOOTH_HID -> btTransport
     }
 
-    private val _activeProfile = MutableStateFlow(ControllerProfile.WII_U)
+    private val _activeProfile = MutableStateFlow(ControllerProfile.XBOX)
     val activeProfile: StateFlow<ControllerProfile> = _activeProfile.asStateFlow()
 
     private val _controllerState = MutableStateFlow(ControllerState())
@@ -114,18 +107,6 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     private val _updateStatusMessage = MutableStateFlow<String?>(null)
     val updateStatusMessage: StateFlow<String?> = _updateStatusMessage.asStateFlow()
 
-    private val _themeConfig = MutableStateFlow(ThemePreferences.load(application))
-    val themeConfig: StateFlow<ControllerThemeConfig> = _themeConfig.asStateFlow()
-
-    private val _turboEnabled = MutableStateFlow(false)
-    val turboEnabled: StateFlow<Boolean> = _turboEnabled.asStateFlow()
-
-    private val _micMuted = MutableStateFlow(false)
-    val micMuted: StateFlow<Boolean> = _micMuted.asStateFlow()
-
-    @Volatile
-    private var wiiShakeUntilMs: Long = 0L
-
     var hostIp: String
         get() = udpTransport.hostIp
         set(value) { udpTransport.hostIp = value }
@@ -139,10 +120,7 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
 
     private var loopJob: Job? = null
     private var transportBindingJob: Job? = null
-    private var launchBootJob: Job? = null
     private var sequenceCounter = 0L
-
-    private val activeCButtons = mutableSetOf<CButtonDir>()
 
     init {
         val onRumble: (Int, Int) -> Unit = { large, small ->
@@ -228,28 +206,13 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun launchController(profile: ControllerProfile) {
-        launchBootJob?.cancel()
         _hubFocusedProfile.value = profile
         applyProfileDefaults(profile)
         haptics.performHeavyDetent()
-        _destination.value = AppDestination.Launching(profile)
-        launchBootJob = viewModelScope.launch {
-            delay(750)
-            if (_destination.value is AppDestination.Launching) {
-                _destination.value = AppDestination.ControllerSurface
-            }
-        }
-    }
-
-    fun skipBootTransition() {
-        launchBootJob?.cancel()
-        if (_destination.value is AppDestination.Launching) {
-            _destination.value = AppDestination.ControllerSurface
-        }
+        _destination.value = AppDestination.ControllerSurface
     }
 
     fun returnToConsoleHub() {
-        launchBootJob?.cancel()
         releaseAllInputs()
         _destination.value = AppDestination.ConsoleHub
         haptics.performButtonClick()
@@ -370,47 +333,12 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         haptics.performButtonClick()
     }
 
-    fun updateThemeConfig(config: ControllerThemeConfig) {
-        _themeConfig.value = config
-        ThemePreferences.save(getApplication(), config)
-    }
-
-    fun importCustomWallpaper(uri: Uri) {
-        viewModelScope.launch {
-            val savedPath = ThemePreferences.importGalleryImage(getApplication(), uri)
-            if (savedPath != null) {
-                updateThemeConfig(
-                    _themeConfig.value.copy(
-                        preset = ArtworkPreset.CUSTOM_GALLERY,
-                        customImagePath = savedPath
-                    )
-                )
-            }
-        }
-    }
-
-    fun toggleTurbo() {
-        _turboEnabled.value = !_turboEnabled.value
-        haptics.performButtonClick()
-    }
-
-    fun toggleMicMute() {
-        _micMuted.value = !_micMuted.value
-        haptics.performButtonClick()
-    }
-
     fun zeroGyro() {
         motionSensor.zeroCalibration()
         haptics.performHeavyDetent()
     }
 
-    fun triggerWiiShake() {
-        wiiShakeUntilMs = System.currentTimeMillis() + 200L
-        haptics.performHeavyDetent()
-    }
-
     fun releaseAllInputs() {
-        activeCButtons.clear()
         _controllerState.value = ControllerState()
     }
 
@@ -423,25 +351,13 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
                 if (_isConnected.value) {
                     val motion = motionSensor.motionData.value
                     sequenceCounter++
-                    val now = System.currentTimeMillis()
-                    var baseState = _controllerState.value
-
-                    // SNES / Retro Turbo Rapid-Fire (~15Hz pulsing on held face buttons)
-                    if (_turboEnabled.value && ((now / 33L) % 2L == 1L)) {
-                        val faceMask = ControllerButtons.BTN_A or ControllerButtons.BTN_B or
-                            ControllerButtons.BTN_X or ControllerButtons.BTN_Y
-                        baseState = baseState.copy(buttons = baseState.buttons and faceMask.inv())
-                    }
-
-                    // Wii Remote virtual Shake impulse (for Mario Galaxy spin / NSMBW roll)
-                    val shakeActive = now < wiiShakeUntilMs
-                    val snapshot = baseState.copy(
+                    val snapshot = _controllerState.value.copy(
                         gyroX = motion.gyroX,
                         gyroY = motion.gyroY,
                         gyroZ = motion.gyroZ,
-                        accelX = if (shakeActive) 24.5f else motion.accelX,
-                        accelY = if (shakeActive) -18.0f else motion.accelY,
-                        accelZ = if (shakeActive) 19.6f else motion.accelZ,
+                        accelX = motion.accelX,
+                        accelY = motion.accelY,
+                        accelZ = motion.accelZ,
                         sequenceNumber = sequenceCounter
                     )
                     currentTransport.sendState(snapshot, _activeProfile.value)
@@ -451,13 +367,15 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    // --- Input Mutation Methods ---
+    // --- Input Mutation Methods (atomic updates prevent dropped simultaneous inputs) ---
 
     fun updateButton(mask: Int, pressed: Boolean) {
-        if (pressed && !_controllerState.value.isButtonPressed(mask)) {
-            haptics.performButtonClick()
+        var didPress = false
+        _controllerState.update { current ->
+            if (pressed && !current.isButtonPressed(mask)) didPress = true
+            current.withButton(mask, pressed)
         }
-        _controllerState.value = _controllerState.value.withButton(mask, pressed)
+        if (didPress) haptics.performButtonClick()
     }
 
     fun pulseButton(mask: Int) {
@@ -470,77 +388,63 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun updateDpad(up: Boolean, down: Boolean, left: Boolean, right: Boolean) {
-        var buttons = _controllerState.value.buttons
-        buttons = if (up) buttons or ControllerButtons.BTN_DPAD_UP else buttons and ControllerButtons.BTN_DPAD_UP.inv()
-        buttons = if (down) buttons or ControllerButtons.BTN_DPAD_DOWN else buttons and ControllerButtons.BTN_DPAD_DOWN.inv()
-        buttons = if (left) buttons or ControllerButtons.BTN_DPAD_LEFT else buttons and ControllerButtons.BTN_DPAD_LEFT.inv()
-        buttons = if (right) buttons or ControllerButtons.BTN_DPAD_RIGHT else buttons and ControllerButtons.BTN_DPAD_RIGHT.inv()
-
         val dpadMask = ControllerButtons.BTN_DPAD_UP or ControllerButtons.BTN_DPAD_DOWN or
             ControllerButtons.BTN_DPAD_LEFT or ControllerButtons.BTN_DPAD_RIGHT
-        if ((buttons and dpadMask) != (_controllerState.value.buttons and dpadMask)) {
-            haptics.performButtonClick()
+        var dpadChanged = false
+        _controllerState.update { current ->
+            var buttons = current.buttons and dpadMask.inv()
+            if (up) buttons = buttons or ControllerButtons.BTN_DPAD_UP
+            if (down) buttons = buttons or ControllerButtons.BTN_DPAD_DOWN
+            if (left) buttons = buttons or ControllerButtons.BTN_DPAD_LEFT
+            if (right) buttons = buttons or ControllerButtons.BTN_DPAD_RIGHT
+            dpadChanged = (buttons and dpadMask) != (current.buttons and dpadMask)
+            current.copy(buttons = buttons)
         }
-
-        _controllerState.value = _controllerState.value.copy(buttons = buttons)
-    }
-
-    fun updateCButton(dir: CButtonDir, pressed: Boolean) {
-        val changed = if (pressed) activeCButtons.add(dir) else activeCButtons.remove(dir)
-        if (changed && pressed) {
-            haptics.performButtonClick()
-        }
-        var x = 0f
-        var y = 0f
-        if (CButtonDir.RIGHT in activeCButtons) x += 1f
-        if (CButtonDir.LEFT in activeCButtons) x -= 1f
-        if (CButtonDir.UP in activeCButtons) y += 1f
-        if (CButtonDir.DOWN in activeCButtons) y -= 1f
-        val mag = hypot(x, y)
-        if (mag > 1f) {
-            x /= mag
-            y /= mag
-        }
-        updateRightStick(x, y)
+        if (dpadChanged) haptics.performButtonClick()
     }
 
     fun updateLeftStick(x: Float, y: Float) {
-        _controllerState.value = _controllerState.value.copy(leftStickX = x, leftStickY = y)
+        _controllerState.update { it.copy(leftStickX = x, leftStickY = y) }
     }
 
     fun updateRightStick(x: Float, y: Float) {
-        _controllerState.value = _controllerState.value.copy(rightStickX = x, rightStickY = y)
+        _controllerState.update { it.copy(rightStickX = x, rightStickY = y) }
     }
 
     fun updateLeftTrigger(value: Float) {
-        if (value >= 0.95f && _controllerState.value.leftTrigger < 0.95f) {
-            haptics.performHeavyDetent()
+        var detent = false
+        _controllerState.update { current ->
+            if (value >= 0.95f && current.leftTrigger < 0.95f) detent = true
+            current.copy(leftTrigger = value)
         }
-        _controllerState.value = _controllerState.value.copy(leftTrigger = value)
+        if (detent) haptics.performHeavyDetent()
     }
 
     fun updateRightTrigger(value: Float) {
-        if (value >= 0.95f && _controllerState.value.rightTrigger < 0.95f) {
-            haptics.performHeavyDetent()
+        var detent = false
+        _controllerState.update { current ->
+            if (value >= 0.95f && current.rightTrigger < 0.95f) detent = true
+            current.copy(rightTrigger = value)
         }
-        _controllerState.value = _controllerState.value.copy(rightTrigger = value)
+        if (detent) haptics.performHeavyDetent()
     }
 
     fun updateTouchpad(x: Float, y: Float, active: Boolean, clicked: Boolean) {
-        if (clicked && !_controllerState.value.touchpadClicked) {
-            haptics.performHeavyDetent()
+        var didClick = false
+        _controllerState.update { current ->
+            if (clicked && !current.touchpadClicked) didClick = true
+            current.copy(
+                touchpadX = x,
+                touchpadY = y,
+                touchpadActive = active,
+                touchpadClicked = clicked
+            )
         }
-        _controllerState.value = _controllerState.value.copy(
-            touchpadX = x,
-            touchpadY = y,
-            touchpadActive = active,
-            touchpadClicked = clicked
-        )
+        if (didClick) haptics.performHeavyDetent()
     }
 
     override fun onCleared() {
         super.onCleared()
-        launchBootJob?.cancel()
         transportBindingJob?.cancel()
         loopJob?.cancel()
         currentTransport.stop()

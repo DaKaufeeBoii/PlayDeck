@@ -110,27 +110,20 @@ class ControllerTest {
     }
 
     @Test
-    fun testNintendoDiamondHidInversionForWiiUAndSnes() {
-        val state = ControllerState(buttons = ControllerButtons.BTN_B) // East button ('A' on Nintendo diamond)
-        for (profile in listOf(
-            ControllerProfile.WII_U,
-            ControllerProfile.SWITCH,
-            ControllerProfile.SNES,
-            ControllerProfile.NINTENDO_3DS
-        )) {
-            val report = HidReportEncoder.encodeUniversalReport(state, profile)
-            val buttons = ByteBuffer.wrap(report).order(ByteOrder.LITTLE_ENDIAN).getShort().toInt()
-            assertTrue("East 'A' should map to HID bit 0 for ${profile.name}", (buttons and 1) != 0)
-        }
+    fun testNintendoDiamondHidInversionForSwitch() {
+        val state = ControllerState(buttons = ControllerButtons.BTN_B) // East button ('A' on Switch diamond)
+        val report = HidReportEncoder.encodeUniversalReport(state, ControllerProfile.SWITCH)
+        val buttons = ByteBuffer.wrap(report).order(ByteOrder.LITTLE_ENDIAN).getShort().toInt()
+        assertTrue("East 'A' should map to HID bit 0 for SWITCH", (buttons and 1) != 0)
     }
 
     @Test
-    fun testGameCubeN64WiiDirectHidMapping() {
+    fun testXboxPlayStationUniversalDirectHidMapping() {
         val state = ControllerState(buttons = ControllerButtons.BTN_A)
         for (profile in listOf(
-            ControllerProfile.GAMECUBE,
-            ControllerProfile.N64,
-            ControllerProfile.WII
+            ControllerProfile.XBOX,
+            ControllerProfile.PLAYSTATION,
+            ControllerProfile.UNIVERSAL
         )) {
             val report = HidReportEncoder.encodeUniversalReport(state, profile)
             val buttons = ByteBuffer.wrap(report).order(ByteOrder.LITTLE_ENDIAN).getShort().toInt()
@@ -139,7 +132,24 @@ class ControllerTest {
     }
 
     @Test
-    fun testAllProfilesHaveUniqueIdsAndUdpSerialization() {
+    fun testKeyboardReportEncoding() {
+        val state = ControllerState(
+            buttons = ControllerButtons.BTN_A or ControllerButtons.BTN_START,
+            leftStickY = 1.0f,
+            leftTrigger = 1.0f
+        )
+        val kb = HidReportEncoder.encodeKeyboardReport(state)
+        assertEquals(8, kb.size)
+        assertEquals(0x02.toByte(), kb[0]) // Left Shift modifier from LT
+        val keys = kb.slice(2 until 8).map { it.toInt() and 0xFF }
+        assertTrue(keys.contains(0x1A)) // W
+        assertTrue(keys.contains(0x2C)) // Space (A)
+        assertTrue(keys.contains(0x29)) // Esc (Start)
+    }
+
+    @Test
+    fun testFourCoreProfilesOnly() {
+        assertEquals(4, ControllerProfile.entries.size)
         val ids = ControllerProfile.entries.map { it.id }
         assertEquals(ControllerProfile.entries.size, ids.toSet().size)
 

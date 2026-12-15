@@ -53,7 +53,6 @@ import com.example.universalcontroller.viewmodel.ControllerViewModel
 private enum class SettingsTab(val label: String) {
     CONNECTION("Connection"),
     TUNING("Controls & Motion"),
-    WIIU_EMULATORS("Nintendo & Cemu"),
     UPDATES("Updates")
 }
 
@@ -556,7 +555,7 @@ fun SettingsDialog(
                             onCheckedChange = { viewModel.toggleGyro() }
                         )
                         ToggleSettingRow(
-                            label = "Center Touch Screen / IR Pointer Pad",
+                            label = "Center Touchpad / Trackpad",
                             checked = showTouchpad,
                             accent = accent,
                             onCheckedChange = { viewModel.toggleTouchpad() }
@@ -564,7 +563,7 @@ fun SettingsDialog(
 
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Gyro Sensitivity: ${String.format("%.1f", gyroSensitivity)}x",
+                            text = "Gyro Sensitivity: ${String.format(java.util.Locale.US, "%.1f", gyroSensitivity)}x",
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
@@ -578,26 +577,6 @@ fun SettingsDialog(
                             valueRange = 0.5f..3.0f,
                             colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = primary)
                         )
-                    }
-
-                    SettingsTab.WIIU_EMULATORS -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            GuideInfoBlock(
-                                title = "Wii U (Cemu) with Gyro & Center Touch",
-                                body = "1. Run 'python companion_server.py --mode xbox' on PC.\n" +
-                                    "2. In Cemu -> Input Settings -> select Wii U GamePad (XInput).\n" +
-                                    "3. In Options -> GamePad motion source -> choose DSU1 (127.0.0.1:26760) for full 6-axis gyro aiming & touchscreen!"
-                            )
-                            GuideInfoBlock(
-                                title = "Wii / GameCube (Dolphin) & N64 / SNES / 3DS",
-                                body = "Select GameCube, Wii + Nunchuk, N64, SNES, or 3DS from the Console Hub. " +
-                                    "Use Xbox / XInput or Bluetooth HID for buttons & sticks, and enable Dolphin's DSU Client (127.0.0.1:26760) for Wii MotionPlus."
-                            )
-                            GuideInfoBlock(
-                                title = "Real Wii U / Switch Hardware Note",
-                                body = "Stock unmodded Nintendo consoles use proprietary wireless protocols. Modded Wii U consoles can bridge via Bloopair or HID-to-VPAD; PC emulators work natively via Wi-Fi UDP, USB, or Bluetooth HID."
-                            )
-                        }
                     }
 
                     SettingsTab.UPDATES -> {
