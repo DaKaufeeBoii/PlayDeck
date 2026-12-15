@@ -13,7 +13,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.NetworkInterface
+
+data class DiscoveredPcHost(
+    val name: String,
+    val ip: String,
+    val port: Int
+)
 
 class NetworkUdpTransport(
     var hostIp: String = "192.168.1.100",
@@ -32,6 +40,12 @@ class NetworkUdpTransport(
     private val _statusMessage = MutableStateFlow("Disconnected")
     override val statusMessage: StateFlow<String> = _statusMessage.asStateFlow()
 
+    private val _discoveredHosts = MutableStateFlow<List<DiscoveredPcHost>>(emptyList())
+    val discoveredHosts: StateFlow<List<DiscoveredPcHost>> = _discoveredHosts.asStateFlow()
+
+    private val _isScanningHosts = MutableStateFlow(false)
+    val isScanningHosts: StateFlow<Boolean> = _isScanningHosts.asStateFlow()
+
     private var socket: DatagramSocket? = null
     private var targetAddress: InetAddress? = null
     private var receiveJob: Job? = null
@@ -39,6 +53,73 @@ class NetworkUdpTransport(
 
     override fun setRumbleCallback(callback: (Int, Int) -> Unit) {
         this.rumbleCallback = callback
+    }
+
+    fun scanForPcHosts() {
+        if (_isScanningHosts.value) return
+        _isScanningHosts.value = true
+        _statusMessage.value = "Scanning Wi-Fi for PlayDeck PC..."
+        scope.launch(Dispatchers.IO) {
+            val found = linkedMapOf<String, DiscoveredPcHost>()
+            var probeSock: DatagramSocket? = null
+            try {
+                probeSock = DatagramSocket().apply {
+                    broadcast = true
+                    soTimeout = 450
+                }
+                val payload = "PLAYDECK_DISCOVER".toByteArray(Charsets.UTF_8)
+                val targets = mutableSetOf(InetAddress.getByName("255.255.255.255"))
+                NetworkInterface.getNetworkInterfaces()?.toList()?.forEach { nif ->
+                    if (nif.isUp && !nif.isLoopback) {
+                        nif.interfaceAddresses.forEach { ifAddr ->
+                            if (ifAddr.address is Inet4Address) {
+                                ifAddr.broadcast?.let { targets.add(it) }
+                            }
+                        }
+                    }
+                }
+                for (target in targets) {
+                    try {
+                        probeSock.send(DatagramPacket(payload, payload.size, target, 27961))
+                    } catch (_: Exception) {}
+                }
+
+                val deadline = System.currentTimeMillis() + 1400L
+                val buf = ByteArray(256)
+                while (System.currentTimeMillis() < deadline) {
+                    try {
+                        val resp = DatagramPacket(buf, buf.size)
+                        probeSock.receive(resp)
+                        val text = String(resp.data, 0, resp.length, Charsets.UTF_8).trim()
+                        if (text.startsWith("PLAYDECK_HOST|")) {
+                            val parts = text.split("|")
+                            if (parts.size >= 4) {
+                                val name = parts[1].ifBlank { "PlayDeck PC" }
+                                val ip = parts[2].ifBlank { resp.address.hostAddress ?: "" }
+                                val port = parts[3].toIntOrNull() ?: 27960
+                                if (ip.isNotBlank()) {
+                                    found[ip] = DiscoveredPcHost(name, ip, port)
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // timeout slice
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { probeSock?.close() } catch (_: Exception) {}
+                _discoveredHosts.value = found.values.toList()
+                _isScanningHosts.value = false
+                if (!_isConnected.value) {
+                    _statusMessage.value = if (found.isEmpty()) {
+                        "No PlayDeck PC found on Wi-Fi (check PlayDeck PC is open)"
+                    } else {
+                        "Found ${found.size} PC(s) on Wi-Fi"
+                    }
+                }
+            }
+        }
     }
 
     override fun start() {

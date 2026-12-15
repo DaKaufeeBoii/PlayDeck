@@ -73,6 +73,8 @@ fun SettingsDialog(
     val isBluetoothEnabled by viewModel.isBluetoothEnabled.collectAsState()
     val hasBluetoothPermission by viewModel.hasBluetoothPermission.collectAsState()
     val bluetoothKeyboardMode by viewModel.bluetoothKeyboardMode.collectAsState()
+    val discoveredPcHosts by viewModel.discoveredPcHosts.collectAsState()
+    val isScanningPcHosts by viewModel.isScanningPcHosts.collectAsState()
     val showTouchpad by viewModel.showTouchpad.collectAsState()
     val isGyroEnabled by viewModel.isGyroEnabled.collectAsState()
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsState()
@@ -243,46 +245,90 @@ fun SettingsDialog(
 
                         when (transportMode) {
                             TransportMode.WIFI_UDP -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = ipInput,
-                                        onValueChange = {
-                                            ipInput = it
-                                            viewModel.hostIp = it
-                                        },
-                                        label = { Text("PC Companion IP") },
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color.White,
-                                            unfocusedTextColor = Color.White,
-                                            focusedBorderColor = accent,
-                                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                                            focusedLabelColor = accent,
-                                            unfocusedLabelColor = Color.Gray
-                                        ),
-                                        modifier = Modifier.weight(2f),
-                                        singleLine = true
-                                    )
-                                    OutlinedTextField(
-                                        value = portInput,
-                                        onValueChange = {
-                                            portInput = it
-                                            it.toIntOrNull()?.let { p -> viewModel.hostPort = p }
-                                        },
-                                        label = { Text("UDP Port") },
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = Color.White,
-                                            unfocusedTextColor = Color.White,
-                                            focusedBorderColor = accent,
-                                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                                            focusedLabelColor = accent,
-                                            unfocusedLabelColor = Color.Gray
-                                        ),
-                                        modifier = Modifier.weight(1f),
-                                        singleLine = true
-                                    )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { viewModel.scanForPcHosts() },
+                                        enabled = !isScanningPcHosts,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = primary)
+                                    ) {
+                                        Text(
+                                            text = if (isScanningPcHosts) "Scanning Wi-Fi..." else "Scan Wi-Fi for PlayDeck PC",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+
+                                    discoveredPcHosts.forEach { host ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color.White.copy(alpha = 0.06f))
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(host.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("${host.ip}:${host.port}", color = Color.Gray, fontSize = 10.sp)
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    ipInput = host.ip
+                                                    portInput = host.port.toString()
+                                                    viewModel.connectToDiscoveredPc(host.ip, host.port)
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = primary),
+                                                shape = RoundedCornerShape(6.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("Connect", fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = ipInput,
+                                            onValueChange = {
+                                                ipInput = it
+                                                viewModel.hostIp = it
+                                            },
+                                            label = { Text("PC IP") },
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = Color.White,
+                                                unfocusedTextColor = Color.White,
+                                                focusedBorderColor = accent,
+                                                unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                                                focusedLabelColor = accent,
+                                                unfocusedLabelColor = Color.Gray
+                                            ),
+                                            modifier = Modifier.weight(2f),
+                                            singleLine = true
+                                        )
+                                        OutlinedTextField(
+                                            value = portInput,
+                                            onValueChange = {
+                                                portInput = it
+                                                it.toIntOrNull()?.let { p -> viewModel.hostPort = p }
+                                            },
+                                            label = { Text("UDP Port") },
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = Color.White,
+                                                unfocusedTextColor = Color.White,
+                                                focusedBorderColor = accent,
+                                                unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                                                focusedLabelColor = accent,
+                                                unfocusedLabelColor = Color.Gray
+                                            ),
+                                            modifier = Modifier.weight(1f),
+                                            singleLine = true
+                                        )
+                                    }
                                 }
                             }
 

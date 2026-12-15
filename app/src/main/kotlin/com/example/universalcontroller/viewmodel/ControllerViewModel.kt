@@ -47,6 +47,8 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
     val isBluetoothEnabled = btTransport.isBluetoothEnabled
     val hasBluetoothPermission = btTransport.hasBluetoothPermission
     val bluetoothKeyboardMode = btTransport.keyboardMode
+    val discoveredPcHosts = udpTransport.discoveredHosts
+    val isScanningPcHosts = udpTransport.isScanningHosts
 
     private val connPrefs = application.getSharedPreferences("playdeck_connection_prefs", Context.MODE_PRIVATE)
 
@@ -248,6 +250,17 @@ class ControllerViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             btTransport.refreshBondedDevices()
         }
+    }
+
+    fun scanForPcHosts() {
+        udpTransport.scanForPcHosts()
+    }
+
+    fun connectToDiscoveredPc(ip: String, port: Int) {
+        hostIp = ip
+        hostPort = port
+        setTransportMode(TransportMode.WIFI_UDP)
+        udpTransport.start()
     }
 
     fun setBluetoothKeyboardMode(enabled: Boolean) {
